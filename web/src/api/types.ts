@@ -214,8 +214,16 @@ export type TripDetail = Trip & {
   };
 };
 
-/** `proposed` : trajets ouverts à l'inscription dans mes lianes, où je n'ai pas encore de rôle. */
-export type MyTrips = { upcoming: Trip[]; proposed: Trip[]; past: Trip[] };
+/**
+ * `proposed` : trajets de mes lianes où je n'ai pas de rôle, un de mes jours, sur mon tronçon, avec une place.
+ * `unsuited_proposed_count` : ceux que ces critères écartent.
+ */
+export type MyTrips = {
+  upcoming: Trip[];
+  proposed: Trip[];
+  unsuited_proposed_count: number;
+  past: Trip[];
+};
 
 export type TripInput = {
   departure_time: string;
@@ -237,6 +245,8 @@ export type TripRequest = {
   from_stop: TripStop;
   to_stop: TripStop;
   is_mine: boolean;
+  /** Heures de passage sur toute la ligne pour être à l'heure souhaitée à l'arrêt de montée ; vide si la durée est inconnue. */
+  stop_times: StopTime[];
 };
 
 export type TripRequestInput = Pick<

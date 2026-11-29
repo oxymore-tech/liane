@@ -37,6 +37,7 @@ function LianePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const wantsToJoin = searchParams.get("rejoindre") === "1";
+  const wantsToEdit = searchParams.get("modifier") === "1";
   const wantedTrip = searchParams.get("trajet");
   const wantedTripPath = UUID_PATTERN.test(wantedTrip ?? "")
     ? `/trajet/${wantedTrip}`
@@ -82,6 +83,13 @@ function LianePage() {
       router.replace(loginUrl);
     }
   }, [wantsToJoin, wantedTripPath, user, liane, router, loginUrl]);
+
+  const isMemberEditing = wantsToEdit && Boolean(liane?.membership);
+  useEffect(() => {
+    if (isMemberEditing) {
+      setFormOpen(true);
+    }
+  }, [isMemberEditing]);
 
   const refresh = async () => {
     setFormOpen(false);

@@ -244,6 +244,9 @@ export function JoinForm({
             </button>
           ))}
         </div>
+        <p className={`${mutedClass} mt-1`}>
+          Liane vous propose les trajets de ces jours-là, sur votre tronçon.
+        </p>
         {errorOf("days") && (
           <FieldError id={errorId}>{errorOf("days")}</FieldError>
         )}

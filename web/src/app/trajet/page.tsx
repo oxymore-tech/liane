@@ -2,10 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { listMyLianes } from "@/api/lianes";
 import { listMyTrips } from "@/api/trips";
 import { useAppContext } from "@/components/context-provider";
 import { MyTabs } from "@/components/my-tabs";
 import { NotificationSettings } from "@/components/notifications";
+import { ProposedTrips } from "@/components/trip/proposed-trips";
 import { TripCard } from "@/components/trip/trip-card";
 import {
   buttonClass,
@@ -20,6 +22,12 @@ export default function MyTripsPage() {
   const { data: trips } = useQuery({
     queryKey: ["trips", "mine", user?.id],
     queryFn: listMyTrips,
+    enabled: Boolean(user),
+  });
+
+  const { data: lianes } = useQuery({
+    queryKey: ["my-lianes", user?.id],
+    queryFn: listMyLianes,
     enabled: Boolean(user),
   });
 
@@ -57,14 +65,7 @@ export default function MyTripsPage() {
       {trips?.upcoming.map((trip) => (
         <TripCard key={trip.id} trip={trip} showLiane />
       ))}
-      {trips && trips.proposed.length > 0 && (
-        <>
-          <h2 className={sectionTitleClass}>Proposés dans mes lianes</h2>
-          {trips.proposed.map((trip) => (
-            <TripCard key={trip.id} trip={trip} showLiane />
-          ))}
-        </>
-      )}
+      {trips && lianes && <ProposedTrips trips={trips} lianes={lianes} />}
       {trips && trips.past.length > 0 && (
         <>
           <h2 className={sectionTitleClass}>Passés</h2>

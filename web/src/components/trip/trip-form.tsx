@@ -24,7 +24,7 @@ import {
   toggleClass,
 } from "@/components/ui";
 import { cn } from "@/components/utils";
-import { refusalMessage } from "./labels";
+import { refusalMessage, timeLabel } from "./labels";
 
 const SEAT_CHOICES = [1, 2, 3, 4, 5, 6];
 const DEFAULT_SEATS = 3;
@@ -72,6 +72,15 @@ const sectionCovering = (
   const last = Math.max(indexOf(usual.toId), indexOf(request.to_stop.id));
   return { fromId: stops[first].id, toId: stops[last].id };
 };
+
+const requestTimeAt = (request: TripRequest, stopId: string) => {
+  const stopTime = request.stop_times.find((time) => time.stop_id === stopId);
+  return stopTime ? new Date(stopTime.time).getTime() : null;
+};
+
+/** Quand partir de `fromId` pour passer à l'heure souhaitée à l'arrêt du demandeur. */
+const departureAnswering = (request: TripRequest, fromId: string) =>
+  new Date(requestTimeAt(request, fromId) ?? request.departure_time);
 
 const WORDING = {
   offer: {
@@ -123,16 +132,19 @@ export function TripForm({
       : usualSection(membership, initialDirection),
   );
   const [date, setDate] = useState(() =>
-    answered ? localDate(new Date(answered.departure_time)) : tomorrow(),
+    answered
+      ? localDate(departureAnswering(answered, section.fromId))
+      : tomorrow(),
   );
   const [time, setTime] = useState(() =>
     answered
-      ? localTime(new Date(answered.departure_time))
+      ? localTime(departureAnswering(answered, section.fromId))
       : ((initialDirection === "Return"
           ? membership.return_time
           : membership.outbound_time
         )?.slice(0, 5) ?? DEFAULT_TIME),
   );
+  const [isTimeEdited, setIsTimeEdited] = useState(false);
   const [seats, setSeats] = useState(DEFAULT_SEATS);
   const [error, setError] = useState<FormError | null>(null);
   const [sending, setSending] = useState(false);
@@ -146,6 +158,30 @@ export function TripForm({
 
   const first = liane.stops[0];
   const last = liane.stops[liane.stops.length - 1];
+
+  const changeFrom = (fromId: string) => {
+    setSection({ ...section, fromId });
+    if (!answered || isTimeEdited || direction !== answered.direction) {
+      return;
+    }
+    const departure = departureAnswering(answered, fromId);
+    setDate(localDate(departure));
+    setTime(localTime(departure));
+  };
+
+  const passingAtRequest = () => {
+    if (!answered || direction !== answered.direction) {
+      return null;
+    }
+    const left = requestTimeAt(answered, section.fromId);
+    const wished = requestTimeAt(answered, answered.from_stop.id);
+    const departure = new Date(`${date}T${time}`).getTime();
+    if (left === null || wished === null || Number.isNaN(departure)) {
+      return null;
+    }
+    return new Date(departure + wished - left).toISOString();
+  };
+  const passing = passingAtRequest();
 
   const changeDirection = (next: TripDirection) => {
     setDirection(next);
@@ -242,7 +278,10 @@ export function TripForm({
             required
             min={localDate(new Date())}
             value={date}
-            onChange={(event) => setDate(event.target.value)}
+            onChange={(event) => {
+              setDate(event.target.value);
+              setIsTimeEdited(true);
+            }}
             aria-invalid={timeError ? true : undefined}
             aria-describedby={timeError ? errorId : undefined}
           />
@@ -254,7 +293,10 @@ export function TripForm({
             className={fieldClass}
             required
             value={time}
-            onChange={(event) => setTime(event.target.value)}
+            onChange={(event) => {
+              setTime(event.target.value);
+              setIsTimeEdited(true);
+            }}
             aria-invalid={timeError ? true : undefined}
             aria-describedby={timeError ? errorId : undefined}
           />
@@ -264,13 +306,23 @@ export function TripForm({
             <FieldError id={errorId}>{timeError}</FieldError>
           </div>
         )}
+        {answered && passing && (
+          <p className={`${mutedClass} col-span-2 -mt-2`}>
+            Passage vers {timeLabel(passing)} à{" "}
+            <PointName inline point={answered.from_stop} />, où monte{" "}
+            {answered.user.pseudo ?? "le demandeur"}
+            {timeLabel(passing) !== timeLabel(answered.departure_time) &&
+              ` (heure souhaitée : ${timeLabel(answered.departure_time)})`}
+            .
+          </p>
+        )}
       </div>
 
       <SelectField
         label={wording.from}
         value={section.fromId}
         options={stops.slice(0, -1).map(stopOption)}
-        onChange={(fromId) => setSection({ ...section, fromId })}
+        onChange={changeFrom}
       />
 
       <SelectField
