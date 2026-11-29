@@ -16,7 +16,7 @@
 # sur le réseau partagé avec Traefik, un autre projet peut avoir un service nommé « postgres » ou « api ».
 
 # Le projet ne s'appelle pas « liane » : c'est le nom de l'ancienne pile, dont les conteneurs seraient remplacés.
-name: liane-pwa
+name: liane-prod
 
 x-traefik-router: &traefik
   traefik.enable: "true"

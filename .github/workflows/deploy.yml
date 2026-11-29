@@ -108,8 +108,8 @@ jobs:
           command_timeout: 30m
           script: |
             set -e
-            test -d ~/liane-pwa || git clone -b main git@github.com:oxymore-tech/liane.git ~/liane-pwa
-            cd ~/liane-pwa
+            test -d ~/liane-prod || git clone -b main git@github.com:oxymore-tech/liane.git ~/liane-prod
+            cd ~/liane-prod
             git pull --ff-only
             cd deploy
             test -f .env || { echo "deploy/.env est absent : le créer à partir de production.env.example" >&2; exit 1; }
