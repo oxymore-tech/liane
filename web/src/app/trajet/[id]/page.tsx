@@ -29,6 +29,7 @@ import {
   attestationLabel,
   gestureDoneLabel,
   gestureLabel,
+  passingLabel,
   refusalMessage,
   seatsLabel,
   timeLabel,
@@ -58,6 +59,19 @@ const ATTESTATION_DETAILS = {
   None: "Le départ et l'arrivée n'ont pas été confirmés avec la position.",
 };
 
+function MyPassing({ trip }: { trip: TripDetail }) {
+  const stop = trip.my_boarding_stop;
+  const passing = passingLabel(trip, stop?.id);
+  if (trip.my_role !== "Passenger" || !stop || !passing) {
+    return null;
+  }
+  return (
+    <p className="font-semibold text-liane">
+      Passage {passing} à <PointName inline point={stop} />
+    </p>
+  );
+}
+
 function Summary({ trip }: { trip: TripDetail }) {
   return (
     <Card className="flex flex-col gap-1">
@@ -68,6 +82,7 @@ function Summary({ trip }: { trip: TripDetail }) {
         <StateBadge trip={trip} />
       </div>
       <p className="text-lg">{tripDateLabel(trip.departure_time)}</p>
+      <MyPassing trip={trip} />
       <p className="text-gris">
         {trip.my_role === "Driver"
           ? "Vous conduisez"
@@ -212,7 +227,9 @@ function Participants({
           </span>
         </li>
         {trip.passengers.map((passenger) => {
-          const status = passengerStatus(passenger);
+          const passing = passingLabel(trip, passenger.from_stop.id);
+          const status =
+            passengerStatus(passenger) ?? (passing && `montée ${passing}`);
           return (
             <li key={passenger.user.id} className="py-2">
               <span className="font-semibold">
@@ -275,6 +292,8 @@ function BookingForm({
   const [toId, setToId] = useState(ordered[defaultTo]?.id ?? "");
   const [sending, setSending] = useState(false);
   const isValid = indexOf(fromId) < indexOf(toId);
+  const boarding = passingLabel(trip, fromId);
+  const arrival = passingLabel(trip, toId);
 
   const submit = async () => {
     setSending(true);
@@ -298,6 +317,12 @@ function BookingForm({
         onChange={setToId}
         error={isValid ? null : "La descente doit se trouver après la montée."}
       />
+      {isValid && boarding && (
+        <p className="font-semibold text-liane">
+          Montée {boarding}
+          {arrival && `, arrivée ${arrival}`}
+        </p>
+      )}
       {isValid && (
         <CostShareNotice
           trip={trip}

@@ -13,6 +13,12 @@ export const timeLabel = (iso: string) =>
     minute: "2-digit",
   });
 
+/** « vers 12:35 » : l'heure de passage estimée à un arrêt, si elle est connue. */
+export const passingLabel = (trip: Trip, stopId: string | undefined) => {
+  const stopTime = trip.stop_times.find((time) => time.stop_id === stopId);
+  return stopTime ? `vers ${timeLabel(stopTime.time)}` : null;
+};
+
 const startOfDay = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 

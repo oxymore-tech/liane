@@ -146,6 +146,8 @@ export type Attestation = "Full" | "Partial" | "None";
 
 export type TripStop = { id: string; label: string; city: string };
 
+export type StopTime = { stop_id: string; time: string };
+
 export type Trip = {
   id: string;
   liane: { id: string; name: string; slug: string };
@@ -163,6 +165,10 @@ export type Trip = {
   my_role: TripRole | null;
   /** Le conducteur partage les frais avec les passagers qui ont aussi un porte-monnaie. */
   driver_has_wallet: boolean;
+  /** Heure de passage estimée à chaque arrêt couvert ; vide si la durée de la liane est inconnue. */
+  stop_times: StopTime[];
+  /** Où je monte : arrêt réservé ou, à défaut, arrêt habituel couvert par le trajet. */
+  my_boarding_stop: TripStop | null;
 };
 
 export type TripPassenger = {

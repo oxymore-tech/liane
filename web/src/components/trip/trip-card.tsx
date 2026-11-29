@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Trip } from "@/api/types";
-import { PointRoute } from "@/components/rallying-point/point-name";
+import { PointName, PointRoute } from "@/components/rallying-point/point-name";
 import {
   Badge,
   type BadgeTone,
@@ -8,7 +8,7 @@ import {
   Chevron,
   mutedClass,
 } from "@/components/ui";
-import { seatsLabel, stateLabel, tripDateLabel } from "./labels";
+import { passingLabel, seatsLabel, stateLabel, tripDateLabel } from "./labels";
 
 const STATE_TONES: Record<Trip["state"], BadgeTone> = {
   Planned: "pale",
@@ -35,6 +35,19 @@ const roleLabel = (trip: Trip) => {
   return `Conduit par ${trip.driver.pseudo ?? "un membre"}`;
 };
 
+function Passing({ trip }: { trip: Trip }) {
+  const stop = trip.my_boarding_stop;
+  const passing = passingLabel(trip, stop?.id);
+  if (!stop || !passing || !trip.is_open || stop.id === trip.from_stop.id) {
+    return null;
+  }
+  return (
+    <p className="font-semibold text-liane">
+      Passage {passing} à <PointName inline point={stop} />
+    </p>
+  );
+}
+
 export function TripCard({
   trip,
   showLiane = false,
@@ -59,6 +72,7 @@ export function TripCard({
               trip.state === "Planned" &&
               ` · ${seatsLabel(trip)}`}
           </p>
+          <Passing trip={trip} />
           {showLiane && <p className={mutedClass}>Liane {trip.liane.name}</p>}
         </div>
         <Chevron className="-rotate-90" />
