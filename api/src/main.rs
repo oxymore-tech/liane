@@ -105,6 +105,11 @@ async fn try_main() -> Result<()> {
     let notifier = Notifier::new(api::notification::push::sender(&settings.push)?);
     let sms = SmsGateway::new(&settings.sms);
 
+    tokio::spawn(api::trip::remind_before_departures(
+        pool.clone(),
+        notifier.clone(),
+    ));
+
     let app = app(pool.clone(), settings.config.clone(), notifier, sms)
         .layer(trace_layer)
         .layer(cors);

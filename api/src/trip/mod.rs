@@ -1,5 +1,12 @@
+use std::time::Duration;
+
 use axum::Router;
 use axum::routing::{get, post};
+use chrono::Utc;
+use sqlx::PgPool;
+use tracing::warn;
+
+use crate::notification::Notifier;
 
 use crate::trip::handler::{
     book, cancel, create, export, get_one, get_summary, list_for_admin, list_mine, list_of_liane,
@@ -34,4 +41,17 @@ pub fn trip_router() -> Router {
         .route("/{id}/summary", get(get_summary))
         .route("/{id}/passenger", post(book).delete(handler::unbook))
         .route("/{id}/gesture", post(record_gesture))
+}
+
+const REMINDER_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Tâche de fond de l'API : rappelle chaque trajet à l'ouverture de ses gestes.
+pub async fn remind_before_departures(db: PgPool, notifier: Notifier) {
+    let mut ticker = tokio::time::interval(REMINDER_CHECK_INTERVAL);
+    loop {
+        ticker.tick().await;
+        if let Err(error) = service::send_due_reminders(&db, &notifier, Utc::now()).await {
+            warn!("Unable to send departure reminders: {error:?}");
+        }
+    }
 }

@@ -937,3 +937,126 @@ async fn a_visitor_sees_open_trips_without_anybody_named() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn my_trips_list_what_is_proposed_in_my_lianes_until_i_take_part() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(2).await;
+    let (a, b) = (&points[0], &points[1]);
+    let liane = app
+        .create_liane(&admin, &unique_name("Proposé"), &[a, b])
+        .await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (driver, _) = app.new_member("Denis", liane_id, a, b).await;
+    let (paula, _) = app.new_member("Paula", liane_id, a, b).await;
+    let (stranger, _) = app.new_user("Sam").await;
+
+    let trip = propose(&app, liane_id, &driver, trip_input(120, "Outbound", 2)).await;
+    let trip_id = trip["id"].as_str().unwrap();
+    let canceled = propose(&app, liane_id, &driver, trip_input(180, "Outbound", 2)).await;
+    app.delete(
+        &format!("/trip/{}", canceled["id"].as_str().unwrap()),
+        Some(&driver),
+    )
+    .await;
+
+    let proposed_to = |token: String| {
+        let app = &app;
+        async move { app.get("/trip/mine", Some(&token)).await.1["proposed"].clone() }
+    };
+    let for_paula = proposed_to(paula.clone()).await;
+    assert_eq!(for_paula.as_array().unwrap().len(), 1);
+    assert_eq!(for_paula[0]["id"], trip["id"]);
+    assert_eq!(for_paula[0]["my_role"], Value::Null);
+    assert_eq!(proposed_to(driver.clone()).await, json!([]));
+    assert_eq!(proposed_to(stranger).await, json!([]));
+
+    let (status, _) = app
+        .post(
+            &format!("/trip/{trip_id}/passenger"),
+            Some(&paula),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(proposed_to(paula.clone()).await, json!([]));
+    let (_, mine) = app.get("/trip/mine", Some(&paula)).await;
+    assert!(has_id(&mine["upcoming"], &trip["id"]));
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn the_driver_and_the_passengers_are_reminded_once_when_gestures_open() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(2).await;
+    let (a, b) = (&points[0], &points[1]);
+    let liane = app
+        .create_liane(&admin, &unique_name("Rappel"), &[a, b])
+        .await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (driver, _) = app.new_member("Denis", liane_id, a, b).await;
+    let (paula, _) = app.new_member("Paula", liane_id, a, b).await;
+    let (bystander, _) = app.new_member("Bob", liane_id, a, b).await;
+    let driver_device = app.subscribe_device(&driver).await;
+    let paula_device = app.subscribe_device(&paula).await;
+    let bystander_device = app.subscribe_device(&bystander).await;
+
+    let trip = propose(&app, liane_id, &driver, trip_input(120, "Outbound", 2)).await;
+    let trip_id = trip["id"].as_str().unwrap();
+    app.post(
+        &format!("/trip/{trip_id}/passenger"),
+        Some(&paula),
+        json!({}),
+    )
+    .await;
+    let last_minute = propose(&app, liane_id, &driver, trip_input(20, "Outbound", 2)).await;
+    let reminded_at = |id: &Value| {
+        let id = id.as_str().unwrap().to_string();
+        let db = app.db.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<chrono::DateTime<Utc>>>(
+                "SELECT reminded_at FROM trip WHERE id = $1::uuid",
+            )
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+    let remind_at = |minutes: i64| {
+        api::trip::service::send_due_reminders(
+            &app.db,
+            &app.notifier,
+            Utc::now() + Duration::minutes(minutes),
+        )
+    };
+
+    remind_at(0).await.unwrap();
+    remind_at(80).await.unwrap();
+    assert_eq!(reminded_at(&trip["id"]).await, None);
+    assert_eq!(reminded_at(&last_minute["id"]).await, None);
+
+    remind_at(95).await.unwrap();
+    assert!(reminded_at(&trip["id"]).await.is_some());
+    let for_driver = app.pushes.expect(&driver_device, "Départ à").await;
+    assert!(for_driver.body.contains("Je démarre"));
+    assert_eq!(for_driver.url, format!("/trajet/{trip_id}"));
+    let for_paula = app.pushes.expect(&paula_device, "Départ à").await;
+    assert!(for_paula.body.contains("Je monte"));
+
+    remind_at(100).await.unwrap();
+    app.pushes.settle().await;
+    let reminders_of = |device: &str| {
+        app.pushes
+            .sent_to(device)
+            .into_iter()
+            .filter(|notification| notification.title.starts_with("Départ à"))
+            .count()
+    };
+    assert_eq!(reminders_of(&driver_device), 1);
+    assert_eq!(reminders_of(&paula_device), 1);
+    assert_eq!(reminders_of(&bystander_device), 0);
+}

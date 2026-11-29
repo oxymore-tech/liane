@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::model::AuthUser;
 use crate::error::{AppError, Result};
-use crate::fr_time::day_and_time;
+use crate::fr_time::{day_and_time, time_of_day};
 use crate::liane;
 use crate::message;
 use crate::message::model::{MessageContent, TripReference};
@@ -22,7 +22,7 @@ use crate::trip::model::{
 use crate::trip::proof::{self, Occupant};
 use crate::trip::rules::{
     self, END_CLOSES_AFTER_SECONDS, MAX_SEAT_COUNT, MIN_SEAT_COUNT, Refusal,
-    START_CLOSES_AFTER_SECONDS,
+    START_CLOSES_AFTER_SECONDS, START_OPENS_BEFORE_SECONDS,
 };
 use crate::wallet;
 
@@ -33,6 +33,7 @@ enum TripFilter {
     One(Uuid),
     OpenOfLiane(Uuid),
     OpenOfUser(Uuid),
+    ProposedToUser(Uuid),
     PastOfUser(Uuid),
     All,
 }
@@ -186,6 +187,7 @@ pub async fn find_summary(db: &PgPool, id: &Uuid) -> Result<TripSummary> {
 pub async fn list_mine(db: &PgPool, user_id: &Uuid) -> Result<MyTrips> {
     Ok(MyTrips {
         upcoming: find_trips(db, user_id, TripFilter::OpenOfUser(*user_id)).await?,
+        proposed: find_trips(db, user_id, TripFilter::ProposedToUser(*user_id)).await?,
         past: find_trips(db, user_id, TripFilter::PastOfUser(*user_id)).await?,
     })
 }
@@ -269,6 +271,74 @@ pub async fn find_detail(db: &PgPool, id: &Uuid, viewer: &AuthUser) -> Result<Tr
         gesture_window: rules::gesture_window(trip.departure_time),
         trip,
     })
+}
+
+/// Rappelle les trajets dont les gestes viennent de s'ouvrir, une seule fois chacun. Un trajet proposé
+/// moins d'une demi-heure avant son départ n'est pas rappelé : son conducteur vient de le créer.
+pub async fn send_due_reminders(
+    db: &PgPool,
+    notifier: &Notifier,
+    now: DateTime<Utc>,
+) -> Result<usize> {
+    let due: Vec<Uuid> = sqlx::query_scalar(&format!(
+        r#"
+            UPDATE trip
+            SET reminded_at = $1
+            WHERE state = 'Planned'
+              AND reminded_at IS NULL
+              AND departure_time > $1
+              AND departure_time <= $1 + make_interval(secs => {START_OPENS_BEFORE_SECONDS})
+              AND created_at <= departure_time - make_interval(secs => {START_OPENS_BEFORE_SECONDS})
+            RETURNING id
+        "#
+    ))
+    .bind(now)
+    .fetch_all(db)
+    .await?;
+
+    for id in &due {
+        remind(db, notifier, id).await?;
+    }
+    Ok(due.len())
+}
+
+async fn remind(db: &PgPool, notifier: &Notifier, id: &Uuid) -> Result<()> {
+    let Some(trip) = find_trips(db, &NOBODY, TripFilter::One(*id))
+        .await?
+        .into_iter()
+        .next()
+    else {
+        return Ok(());
+    };
+    let passenger_ids = find_passengers(db, id)
+        .await?
+        .into_iter()
+        .map(|passenger| passenger.user_id)
+        .collect();
+    let title = format!("Départ à {}", time_of_day(trip.departure_time));
+    let route = section(&trip);
+    notifier.push(
+        db,
+        vec![trip.driver.id],
+        trip_notification(
+            &trip,
+            title.clone(),
+            format!(
+                "Votre trajet {route} part bientôt. Au départ, ouvrez-le et touchez « Je démarre »."
+            ),
+        ),
+    );
+    notifier.push(
+        db,
+        passenger_ids,
+        trip_notification(
+            &trip,
+            title,
+            format!("Le trajet {route} part bientôt. Quand vous montez, ouvrez-le et touchez « Je monte »."),
+        ),
+    );
+    tracing::info!(trip_id = %id, "departure reminder sent");
+    Ok(())
 }
 
 /// Le conducteur annule un trajet qui n'a pas commencé ; les inscrits sont prévenus.
@@ -694,6 +764,21 @@ async fn find_trips(db: &PgPool, viewer_id: &Uuid, filter: TripFilter) -> Result
         ),
         TripFilter::OpenOfUser(user_id) => (
             format!("{takes_part} AND {is_open}"),
+            "t.departure_time, t.id",
+            Some(user_id),
+        ),
+        TripFilter::ProposedToUser(user_id) => (
+            format!(
+                r#"
+                    t.state = 'Planned'
+                    AND {is_open}
+                    AND NOT {takes_part}
+                    AND EXISTS (
+                        SELECT 1 FROM liane_member lm
+                        WHERE lm.liane_id = t.liane_id AND lm.user_id = $2
+                    )
+                "#
+            ),
             "t.departure_time, t.id",
             Some(user_id),
         ),

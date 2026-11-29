@@ -235,9 +235,11 @@ impl From<Trip> for TripSummary {
     }
 }
 
+/// `proposed` : trajets ouverts à l'inscription dans mes lianes, où je n'ai pas encore de rôle.
 #[derive(Debug, Serialize)]
 pub struct MyTrips {
     pub upcoming: Vec<Trip>,
+    pub proposed: Vec<Trip>,
     pub past: Vec<Trip>,
 }
 

@@ -26,6 +26,8 @@ Ce qui fonctionne, vérifié par les tests automatiques et par des parcours dans
   signalement d'un membre ; administration (créer, modifier, désactiver, supprimer, traiter les signalements) ;
 - tracé des lianes par la route (OSRM), ligne droite si OSRM ne répond pas ;
 - trajets datés, inscription des passagers, départ et arrivée déclarés sur le téléphone, classe de preuve A, B ou C ;
+  heure de passage estimée à chaque arrêt, trajets ouverts visibles sans compte (sans nommer personne), rappel
+  une demi-heure avant le départ ;
 - messages d'une liane, en direct ;
 - export des preuves au format du registre de preuve de covoiturage (API v3.4), validé contre son schéma officiel.
 

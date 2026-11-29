@@ -32,6 +32,7 @@ pub const TEST_COST_SHARE_CENTS_PER_KM: i32 = 10;
 pub struct TestApp {
     pub db: PgPool,
     pub pushes: Arc<RecordingPushSender>,
+    pub notifier: Notifier,
     pub sms: Arc<RecordingSmsSender>,
     pub base_url: String,
     client: reqwest::Client,
@@ -197,10 +198,11 @@ impl TestApp {
         };
         let pushes = Arc::new(RecordingPushSender::default());
         let sms = Arc::new(RecordingSmsSender::default());
+        let notifier = Notifier::new(pushes.clone());
         let app = app(
             db.clone(),
             config,
-            Notifier::new(pushes.clone()),
+            notifier.clone(),
             SmsGateway(sms.clone()),
         );
 
@@ -218,6 +220,7 @@ impl TestApp {
         Self {
             db,
             pushes,
+            notifier,
             sms,
             base_url,
             client: reqwest::Client::new(),

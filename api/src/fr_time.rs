@@ -34,6 +34,12 @@ pub fn day_and_time(at: DateTime<Utc>) -> String {
     )
 }
 
+/// « 07:30 », à l'heure de Paris.
+pub fn time_of_day(at: DateTime<Utc>) -> String {
+    let local = at + Duration::hours(paris_offset_hours(at));
+    format!("{:02}:{:02}", local.hour(), local.minute())
+}
+
 /// Le premier jour du mois, à l'heure de Paris, dans lequel tombe un instant.
 pub fn paris_month(at: DateTime<Utc>) -> NaiveDate {
     (at + Duration::hours(paris_offset_hours(at)))
@@ -80,6 +86,12 @@ mod tests {
             day_and_time(utc(2026, 11, 16, 6, 30)),
             "lundi 16 novembre à 07:30"
         );
+    }
+
+    #[test]
+    fn the_time_of_day_is_told_in_paris_time() {
+        assert_eq!(time_of_day(utc(2026, 11, 16, 6, 30)), "07:30");
+        assert_eq!(time_of_day(utc(2026, 7, 14, 22, 5)), "00:05");
     }
 
     #[test]
