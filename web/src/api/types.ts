@@ -171,6 +171,20 @@ export type Trip = {
   my_boarding_stop: TripStop | null;
 };
 
+/** Ce qu'un visiteur voit d'un trajet ouvert à l'inscription : personne n'y est nommé. */
+export type TripSummary = Pick<
+  Trip,
+  | "id"
+  | "liane"
+  | "departure_time"
+  | "direction"
+  | "from_stop"
+  | "to_stop"
+  | "seats_left"
+  | "distance_meters"
+  | "stop_times"
+>;
+
 export type TripPassenger = {
   user: PublicUser;
   from_stop: TripStop;

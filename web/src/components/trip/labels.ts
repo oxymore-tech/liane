@@ -14,7 +14,10 @@ export const timeLabel = (iso: string) =>
   });
 
 /** « vers 12:35 » : l'heure de passage estimée à un arrêt, si elle est connue. */
-export const passingLabel = (trip: Trip, stopId: string | undefined) => {
+export const passingLabel = (
+  trip: Pick<Trip, "stop_times">,
+  stopId: string | undefined,
+) => {
   const stopTime = trip.stop_times.find((time) => time.stop_id === stopId);
   return stopTime ? `vers ${timeLabel(stopTime.time)}` : null;
 };
@@ -38,7 +41,7 @@ export const tripDateLabel = (iso: string) => {
   return `${day.charAt(0).toUpperCase()}${day.slice(1)} à ${time}`;
 };
 
-export const seatsLabel = (trip: Trip) => {
+export const seatsLabel = (trip: Pick<Trip, "seats_left">) => {
   if (trip.seats_left === 0) return "Complet";
   return trip.seats_left === 1
     ? "1 place libre"
@@ -97,3 +100,14 @@ const REFUSALS: Record<string, string> = {
 export const refusalMessage = (err: unknown) =>
   (err instanceof Conflict && REFUSALS[err.message]) ||
   "Cela n'a pas fonctionné. Réessayez.";
+
+/** Où mène « Rejoindre et prendre une place » : la liane à rejoindre, puis retour au trajet. */
+export const joinForTripHref = (
+  trip: { id: string; liane: { slug: string } },
+  isLoggedIn: boolean,
+) => {
+  const joinPath = `/l/${trip.liane.slug}?rejoindre=1&trajet=${trip.id}`;
+  return isLoggedIn
+    ? joinPath
+    : `/connexion?retour=${encodeURIComponent(joinPath)}`;
+};

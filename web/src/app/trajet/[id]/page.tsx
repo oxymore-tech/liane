@@ -10,6 +10,7 @@ import {
   bookTrip,
   cancelTrip,
   getTrip,
+  getTripSummary,
   recordGesture,
   unbookTrip,
 } from "@/api/trips";
@@ -29,6 +30,7 @@ import {
   attestationLabel,
   gestureDoneLabel,
   gestureLabel,
+  joinForTripHref,
   passingLabel,
   refusalMessage,
   seatsLabel,
@@ -374,6 +376,79 @@ function Outcome({ trip }: { trip: TripDetail }) {
   );
 }
 
+function VisitorTrip({ id, isLoggedIn }: { id: string; isLoggedIn: boolean }) {
+  const { data: trip, isError } = useQuery({
+    queryKey: ["trip", "summary", id],
+    queryFn: () => getTripSummary(id),
+  });
+
+  if (isError) {
+    return (
+      <Page title="Trajet">
+        <Card className="flex flex-col gap-3">
+          <p>Ce trajet n'est plus proposé.</p>
+          {!isLoggedIn && (
+            <Link
+              href={`/connexion?retour=${encodeURIComponent(`/trajet/${id}`)}`}
+              className={buttonClass("secondary")}
+            >
+              Se connecter
+            </Link>
+          )}
+        </Card>
+      </Page>
+    );
+  }
+  if (!trip) {
+    return (
+      <Page title="Trajet">
+        <p className="text-gris">Chargement…</p>
+      </Page>
+    );
+  }
+
+  return (
+    <Page title="Trajet" backHref={`/l/${trip.liane.slug}`} backLabel="Liane">
+      <Card className="flex flex-col gap-1">
+        <h2 className="text-2xl font-extrabold">
+          <PointRoute from={trip.from_stop} to={trip.to_stop} />
+        </h2>
+        <p className="text-lg">{tripDateLabel(trip.departure_time)}</p>
+        <p className="text-gris">
+          {distanceLabel(trip.distance_meters)} · {seatsLabel(trip)}
+        </p>
+        <p className={mutedClass}>
+          Liane{" "}
+          <Link href={`/l/${trip.liane.slug}`} className={linkClass}>
+            {trip.liane.name}
+          </Link>
+        </p>
+      </Card>
+      <Card className="flex flex-col gap-3">
+        <p>
+          Ce trajet est proposé par un membre de la liane. Rejoignez-la pour
+          voir qui conduit et prendre une place.
+        </p>
+        {trip.seats_left > 0 ? (
+          <Link
+            href={joinForTripHref(trip, isLoggedIn)}
+            className={buttonClass("primary")}
+          >
+            Rejoindre et prendre une place
+          </Link>
+        ) : (
+          <p className="font-semibold">Ce trajet est complet.</p>
+        )}
+        {!isLoggedIn && (
+          <p className={mutedClass}>
+            Il faut un compte pour rejoindre. C'est gratuit.
+          </p>
+        )}
+      </Card>
+    </Page>
+  );
+}
+
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   const { user, loading: userLoading } = useAppContext();
@@ -443,30 +518,8 @@ export default function TripPage() {
     setConfirming(null);
   };
 
-  if (!userLoading && !user) {
-    return (
-      <Page title="Trajet">
-        <Card className="flex flex-col gap-3">
-          <p>Connectez-vous pour voir ce trajet.</p>
-          <Link
-            href={`/connexion?retour=${encodeURIComponent(`/trajet/${id}`)}`}
-            className={buttonClass("primary")}
-          >
-            Se connecter
-          </Link>
-        </Card>
-      </Page>
-    );
-  }
-  if (isError) {
-    return (
-      <Page title="Trajet" backHref="/trajet" backLabel="Mes trajets">
-        <Card>
-          Ce trajet n'existe pas, ou il n'est visible que des membres de sa
-          liane.
-        </Card>
-      </Page>
-    );
+  if ((!userLoading && !user) || isError) {
+    return <VisitorTrip id={id} isLoggedIn={Boolean(user)} />;
   }
   if (!trip || !user) {
     return (

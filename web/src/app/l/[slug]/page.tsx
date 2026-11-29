@@ -23,16 +23,24 @@ import { MemberList } from "@/components/liane/member-list";
 import { UnreadBadge } from "@/components/liane/unread-badge";
 import { PointRoute } from "@/components/rallying-point/point-name";
 import { LianeTrips } from "@/components/trip/liane-trips";
+import { TripSummaries } from "@/components/trip/trip-summaries";
 import { Button, buttonClass, Card, Notice, Page } from "@/components/ui";
 
 const RoutePreview = dynamic(() => import("@/components/map/route-preview"), {
   ssr: false,
 });
 
+const UUID_PATTERN = /^[0-9a-f-]{36}$/i;
+
 function LianePage() {
   const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
-  const wantsToJoin = useSearchParams().get("rejoindre") === "1";
+  const searchParams = useSearchParams();
+  const wantsToJoin = searchParams.get("rejoindre") === "1";
+  const wantedTrip = searchParams.get("trajet");
+  const wantedTripPath = UUID_PATTERN.test(wantedTrip ?? "")
+    ? `/trajet/${wantedTrip}`
+    : null;
   const queryClient = useQueryClient();
   const { user, loading: userLoading } = useAppContext();
   const [formOpen, setFormOpen] = useState(false);
@@ -56,21 +64,28 @@ function LianePage() {
   const unreadCount =
     myLianes?.find((mine) => mine.slug === slug)?.unread_count ?? 0;
 
-  const loginUrl = `/connexion?retour=${encodeURIComponent(`/l/${slug}?rejoindre=1`)}`;
+  const joinPath = wantedTripPath
+    ? `/l/${slug}?rejoindre=1&trajet=${wantedTrip}`
+    : `/l/${slug}?rejoindre=1`;
+  const loginUrl = `/connexion?retour=${encodeURIComponent(joinPath)}`;
   const isMember = Boolean(liane?.membership);
 
   useEffect(() => {
+    if (wantsToJoin && liane?.membership && wantedTripPath) {
+      router.replace(wantedTripPath);
+      return;
+    }
     if (!wantsToJoin || !liane || liane.membership || !liane.is_active) return;
     if (user) {
       setFormOpen(true);
     } else {
       router.replace(loginUrl);
     }
-  }, [wantsToJoin, user, liane, router, loginUrl]);
+  }, [wantsToJoin, wantedTripPath, user, liane, router, loginUrl]);
 
   const refresh = async () => {
     setFormOpen(false);
-    router.replace(`/l/${slug}`);
+    router.replace(wantedTripPath ?? `/l/${slug}`);
     await queryClient.invalidateQueries({ queryKey: ["lianes"] });
     await refetch();
   };
@@ -186,6 +201,10 @@ function LianePage() {
           </Link>
           <LianeTrips liane={liane} membership={liane.membership} />
         </>
+      )}
+
+      {!isMember && !formOpen && liane.is_active && (
+        <TripSummaries liane={liane} isLoggedIn={Boolean(user)} />
       )}
 
       <Card>
