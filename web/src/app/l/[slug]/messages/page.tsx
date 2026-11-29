@@ -17,7 +17,7 @@ import {
   markMessagesRead,
   sendMessage,
 } from "@/api/messages";
-import type { Message } from "@/api/types";
+import { type Message, messageTripId } from "@/api/types";
 import { useAppContext } from "@/components/context-provider";
 import { tripDateLabel } from "@/components/trip/labels";
 import {
@@ -40,15 +40,24 @@ const byDate = (a: Message, b: Message) =>
   Date.parse(a.created_at) - Date.parse(b.created_at) ||
   a.id.localeCompare(b.id);
 
-function EventLine({ message }: { message: Message }) {
+function EventLine({ message, slug }: { message: Message; slug: string }) {
+  const tripId = messageTripId(message);
   return (
     <li className="self-center px-4 text-center text-sm text-gris">
       {message.text}
-      {message.data?.trip_id && (
+      {tripId && (
         <>
           {" · "}
-          <Link href={`/trajet/${message.data.trip_id}`} className={linkClass}>
+          <Link href={`/trajet/${tripId}`} className={linkClass}>
             Voir le trajet
+          </Link>
+        </>
+      )}
+      {message.kind === "TripRequested" && (
+        <>
+          {" · "}
+          <Link href={`/l/${slug}`} className={linkClass}>
+            Voir la demande
           </Link>
         </>
       )}
@@ -229,7 +238,7 @@ export default function MessagesPage() {
                 isMine={message.author.id === user?.id}
               />
             ) : (
-              <EventLine key={message.id} message={message} />
+              <EventLine key={message.id} message={message} slug={slug} />
             ),
           )}
         </ul>

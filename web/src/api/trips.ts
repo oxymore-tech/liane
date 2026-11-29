@@ -7,6 +7,8 @@ import type {
   Trip,
   TripDetail,
   TripInput,
+  TripRequest,
+  TripRequestInput,
   TripSummary,
 } from "./types";
 
@@ -21,6 +23,15 @@ export const listTripSummaries = (lianeId: string) =>
 
 export const getTripSummary = (id: string) =>
   api.get<TripSummary>(`/trip/${id}/summary`);
+
+export const listTripRequests = (lianeId: string) =>
+  api.get<TripRequest[]>(`/liane/${lianeId}/trip_request`);
+
+export const createTripRequest = (lianeId: string, body: TripRequestInput) =>
+  api.postAs<TripRequest>(`/liane/${lianeId}/trip_request`, { body });
+
+export const withdrawTripRequest = (id: string) =>
+  api.del(`/trip_request/${id}`);
 
 export const listMyTrips = () => api.get<MyTrips>("/trip/mine");
 

@@ -94,6 +94,10 @@ const REFUSALS: Record<string, string> = {
   TooLate: "C'est trop tard pour ce trajet.",
   AlreadyDone: "C'est déjà enregistré.",
   StartFirst: "Indiquez d'abord le début de votre trajet.",
+  RequestClosed: "Cette demande n'est plus ouverte.",
+  RequestNotCovered:
+    "Ce trajet ne couvre pas le tronçon demandé, ou ne va pas dans le même sens.",
+  OwnRequest: "C'est votre propre demande.",
 };
 
 /** Le serveur explique un refus par un mot-clé ; on en fait une phrase. */

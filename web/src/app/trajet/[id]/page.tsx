@@ -14,11 +14,12 @@ import {
   recordGesture,
   unbookTrip,
 } from "@/api/trips";
-import type {
-  GestureKind,
-  LianeDetail,
-  TripDetail,
-  TripPassenger,
+import {
+  type GestureKind,
+  type LianeDetail,
+  messageTripId,
+  type TripDetail,
+  type TripPassenger,
 } from "@/api/types";
 import { LianeSymbol } from "@/components/brand";
 import { useAppContext } from "@/components/context-provider";
@@ -483,7 +484,7 @@ export default function TripPage() {
     return followMessages(
       lianeId,
       (message) => {
-        if (message.data?.trip_id === id) refetch();
+        if (messageTripId(message) === id) refetch();
       },
       () => refetch(),
     );

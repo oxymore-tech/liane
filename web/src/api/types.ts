@@ -223,7 +223,26 @@ export type TripInput = {
   seat_count: number;
   from_stop_id: string;
   to_stop_id: string;
+  /** La demande de trajet à laquelle ce trajet répond : son auteur est prévenu. */
+  trip_request_id?: string;
 };
+
+/** Une demande de trajet ouverte : ni passée, ni retirée, sans trajet qui y réponde. */
+export type TripRequest = {
+  id: string;
+  liane_id: string;
+  user: PublicUser;
+  departure_time: string;
+  direction: TripDirection;
+  from_stop: TripStop;
+  to_stop: TripStop;
+  is_mine: boolean;
+};
+
+export type TripRequestInput = Pick<
+  TripInput,
+  "departure_time" | "direction" | "from_stop_id" | "to_stop_id"
+>;
 
 export type GestureInput = {
   kind: GestureKind;
@@ -352,13 +371,28 @@ export type ExportedJourney = {
 /** Le trajet dont parle un message automatique. */
 export type TripReference = { trip_id: string; departure_time: string };
 
-/** `kind` dit ce que porte `data` : rien pour un texte ou une adhésion, le trajet sinon. */
+export type TripRequestReference = {
+  trip_request_id: string;
+  departure_time: string;
+};
+
+/** `kind` dit ce que porte `data` : rien pour un texte ou une adhésion, le trajet ou la demande sinon. */
 export type MessageContent =
   | { kind: "Text" | "MemberJoined" | "MemberLeft"; data?: undefined }
   | {
       kind: "TripProposed" | "TripCanceled" | "TripStarted" | "TripFinished";
       data: TripReference;
-    };
+    }
+  | { kind: "TripRequested"; data: TripRequestReference };
+
+/** Le trajet dont parle un message, s'il en désigne un. */
+export const messageTripId = (message: MessageContent) =>
+  message.kind === "TripProposed" ||
+  message.kind === "TripCanceled" ||
+  message.kind === "TripStarted" ||
+  message.kind === "TripFinished"
+    ? message.data.trip_id
+    : null;
 
 export type MessageKind = MessageContent["kind"];
 

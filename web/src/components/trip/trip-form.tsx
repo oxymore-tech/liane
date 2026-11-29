@@ -2,8 +2,15 @@
 
 import { Field, Label, Radio, RadioGroup } from "@headlessui/react";
 import { type FormEvent, useId, useState } from "react";
-import { createTrip } from "@/api/trips";
-import type { Liane, Membership, TripDetail, TripDirection } from "@/api/types";
+import { Conflict } from "@/api/exception";
+import { createTrip, createTripRequest } from "@/api/trips";
+import type {
+  Liane,
+  Membership,
+  TripDetail,
+  TripDirection,
+  TripRequest,
+} from "@/api/types";
 import { distanceLabel, sectionDistance } from "@/components/liane/labels";
 import { PointName, PointRoute } from "@/components/rallying-point/point-name";
 import { SelectField } from "@/components/select-field";
@@ -17,6 +24,7 @@ import {
   toggleClass,
 } from "@/components/ui";
 import { cn } from "@/components/utils";
+import { refusalMessage } from "./labels";
 
 const SEAT_CHOICES = [1, 2, 3, 4, 5, 6];
 const DEFAULT_SEATS = 3;
@@ -47,29 +55,83 @@ const usualSection = (membership: Membership, direction: TripDirection) =>
     ? { fromId: membership.board_stop_id, toId: membership.alight_stop_id }
     : { fromId: membership.alight_stop_id, toId: membership.board_stop_id };
 
+const localTime = (date: Date) =>
+  `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+/** Le tronçon habituel du conducteur, élargi pour couvrir celui de la demande à laquelle il répond. */
+const sectionCovering = (
+  liane: Liane,
+  membership: Membership,
+  request: TripRequest,
+) => {
+  const usual = usualSection(membership, request.direction);
+  const stops =
+    request.direction === "Outbound" ? liane.stops : [...liane.stops].reverse();
+  const indexOf = (id: string) => stops.findIndex((stop) => stop.id === id);
+  const first = Math.min(indexOf(usual.fromId), indexOf(request.from_stop.id));
+  const last = Math.max(indexOf(usual.toId), indexOf(request.to_stop.id));
+  return { fromId: stops[first].id, toId: stops[last].id };
+};
+
+const WORDING = {
+  offer: {
+    time: "Heure de départ",
+    from: "Je pars de",
+    to: "Je vais jusqu'à",
+    submit: "Proposer ce trajet",
+    failure: "Le trajet n'a pas été enregistré. Vérifiez le jour et l'heure.",
+  },
+  request: {
+    time: "Heure souhaitée",
+    from: "Je monte à",
+    to: "Je descends à",
+    submit: "Demander ce trajet",
+    failure: "La demande n'a pas été enregistrée. Vérifiez le jour et l'heure.",
+  },
+};
+
+/**
+ * Proposer un trajet (`offer`), au besoin en réponse à une demande, ou en demander un (`request`) :
+ * mêmes questions, sans les places pour une demande.
+ */
 export function TripForm({
   liane,
   membership,
-  onDone,
+  purpose,
   onCancel,
 }: {
   liane: Liane;
   membership: Membership;
-  onDone: (trip: TripDetail) => void;
+  purpose:
+    | {
+        kind: "offer";
+        request?: TripRequest;
+        onDone: (trip: TripDetail) => void;
+      }
+    | { kind: "request"; onDone: () => void };
   onCancel: () => void;
 }) {
-  const initialDirection: TripDirection =
+  const answered = purpose.kind === "offer" ? purpose.request : undefined;
+  const wording = WORDING[purpose.kind];
+  const usualDirection: TripDirection =
     membership.direction === "Return" ? "Return" : "Outbound";
+  const initialDirection = answered?.direction ?? usualDirection;
   const [direction, setDirection] = useState(initialDirection);
   const [section, setSection] = useState(
-    usualSection(membership, initialDirection),
+    answered
+      ? sectionCovering(liane, membership, answered)
+      : usualSection(membership, initialDirection),
   );
-  const [date, setDate] = useState(tomorrow);
-  const [time, setTime] = useState(
-    (initialDirection === "Return"
-      ? membership.return_time
-      : membership.outbound_time
-    )?.slice(0, 5) ?? DEFAULT_TIME,
+  const [date, setDate] = useState(() =>
+    answered ? localDate(new Date(answered.departure_time)) : tomorrow(),
+  );
+  const [time, setTime] = useState(() =>
+    answered
+      ? localTime(new Date(answered.departure_time))
+      : ((initialDirection === "Return"
+          ? membership.return_time
+          : membership.outbound_time
+        )?.slice(0, 5) ?? DEFAULT_TIME),
   );
   const [seats, setSeats] = useState(DEFAULT_SEATS);
   const [error, setError] = useState<FormError | null>(null);
@@ -96,7 +158,7 @@ export function TripForm({
     if (Number.isNaN(departure.getTime())) {
       setError({
         field: "time",
-        message: "Indiquez le jour et l'heure du départ.",
+        message: "Indiquez le jour et l'heure.",
       });
       return;
     }
@@ -114,19 +176,28 @@ export function TripForm({
     }
     setSending(true);
     setError(null);
+    const asked = {
+      departure_time: departure.toISOString(),
+      direction,
+      from_stop_id: section.fromId,
+      to_stop_id: section.toId,
+    };
     try {
+      if (purpose.kind === "request") {
+        await createTripRequest(liane.id, asked);
+        purpose.onDone();
+        return;
+      }
       const trip = await createTrip(liane.id, {
-        departure_time: departure.toISOString(),
-        direction,
+        ...asked,
         seat_count: seats,
-        from_stop_id: section.fromId,
-        to_stop_id: section.toId,
+        trip_request_id: purpose.request?.id,
       });
-      onDone(trip);
-    } catch {
+      purpose.onDone(trip);
+    } catch (err) {
       setError({
         message:
-          "Le trajet n'a pas été enregistré. Vérifiez le jour et l'heure.",
+          err instanceof Conflict ? refusalMessage(err) : wording.failure,
       });
       setSending(false);
     }
@@ -177,7 +248,7 @@ export function TripForm({
           />
         </label>
         <label className={labelClass}>
-          Heure de départ
+          {wording.time}
           <input
             type="time"
             className={fieldClass}
@@ -196,14 +267,14 @@ export function TripForm({
       </div>
 
       <SelectField
-        label="Je pars de"
+        label={wording.from}
         value={section.fromId}
         options={stops.slice(0, -1).map(stopOption)}
         onChange={(fromId) => setSection({ ...section, fromId })}
       />
 
       <SelectField
-        label="Je vais jusqu'à"
+        label={wording.to}
         value={section.toId}
         options={stops.slice(1).map(stopOption)}
         onChange={(toId) => setSection({ ...section, toId })}
@@ -218,33 +289,35 @@ export function TripForm({
         </p>
       )}
 
-      <Field>
-        <Label className={labelClass}>Places pour des passagers</Label>
-        <RadioGroup
-          value={seats}
-          onChange={setSeats}
-          className="mt-1 grid grid-cols-6 gap-1"
-        >
-          {SEAT_CHOICES.map((count) => (
-            <Radio
-              key={count}
-              value={count}
-              className={cn(
-                toggleClass(seats === count),
-                "flex items-center justify-center text-base",
-              )}
-            >
-              {count}
-            </Radio>
-          ))}
-        </RadioGroup>
-      </Field>
+      {purpose.kind === "offer" && (
+        <Field>
+          <Label className={labelClass}>Places pour des passagers</Label>
+          <RadioGroup
+            value={seats}
+            onChange={setSeats}
+            className="mt-1 grid grid-cols-6 gap-1"
+          >
+            {SEAT_CHOICES.map((count) => (
+              <Radio
+                key={count}
+                value={count}
+                className={cn(
+                  toggleClass(seats === count),
+                  "flex items-center justify-center text-base",
+                )}
+              >
+                {count}
+              </Radio>
+            ))}
+          </RadioGroup>
+        </Field>
+      )}
 
       {error && !error.field && <Notice>{error.message}</Notice>}
 
       <div className="flex gap-3">
         <Button type="submit" loading={sending} className="flex-1">
-          Proposer ce trajet
+          {wording.submit}
         </Button>
         <Button variant="secondary" onClick={onCancel}>
           Annuler
