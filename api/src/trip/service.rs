@@ -14,7 +14,7 @@ use crate::message::model::{MessageContent, TripReference};
 use crate::notification::Notifier;
 use crate::notification::push::PushNotification;
 use crate::trip::line::{
-    self, Habit, Line, Offer, Section, StopOnLine, clamped_section, rank, suits,
+    self, Habit, Line, Offer, Section, StopOnLine, clamped_section, concerns, rank, suits,
 };
 use crate::trip::model::{
     AdminProof, AdminTrip, BookingInput, GestureInput, GestureKind, MyGesture, MyTrips,
@@ -153,14 +153,16 @@ pub async fn create(
         }
         _ => None,
     };
-    let other_member_ids = liane::find_member_ids_except(db, liane_id, &driver.id)
+    let concerned_member_ids = find_member_habits_except(db, liane_id, &driver.id)
         .await?
         .into_iter()
-        .filter(|member_id| Some(*member_id) != requester_id)
+        .filter(|member| Some(member.user_id) != requester_id)
+        .filter(|member| concerns(&stops, section_of_trip, input.departure_time, &member.habit))
+        .map(|member| member.user_id)
         .collect();
     notifier.push(
         db,
-        other_member_ids,
+        concerned_member_ids,
         trip_notification(
             trip,
             format!("Nouveau trajet · {}", trip.liane.name),
@@ -261,6 +263,32 @@ fn suits_one_of(trip: &Trip, habits: &[Habit], lines: &HashMap<Uuid, Line>) -> b
                 .get(&habit.liane_id)
                 .is_some_and(|line| suits(&line.stops, &offer, habit))
         })
+}
+
+#[derive(Debug, FromRow)]
+struct MemberHabit {
+    user_id: Uuid,
+    #[sqlx(flatten)]
+    habit: Habit,
+}
+
+async fn find_member_habits_except(
+    db: &PgPool,
+    liane_id: &Uuid,
+    user_id: &Uuid,
+) -> Result<Vec<MemberHabit>> {
+    let habits = sqlx::query_as::<_, MemberHabit>(
+        r#"
+            SELECT user_id, liane_id, board_rp_id, alight_rp_id, week_days, direction
+            FROM liane_member
+            WHERE liane_id = $1 AND user_id <> $2
+        "#,
+    )
+    .bind(liane_id)
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    Ok(habits)
 }
 
 async fn find_habits(db: &PgPool, user_id: &Uuid) -> Result<Vec<Habit>> {

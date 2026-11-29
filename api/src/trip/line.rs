@@ -200,15 +200,21 @@ pub struct Offer<'a> {
     pub seats_left: i32,
 }
 
-pub fn suits(stops: &[StopOnLine], offer: &Offer, habit: &Habit) -> bool {
-    let Some((from, to)) = habit.section(offer.section.direction) else {
+pub fn concerns(
+    stops: &[StopOnLine],
+    section: Section,
+    departure_time: DateTime<Utc>,
+    habit: &Habit,
+) -> bool {
+    let Some((from, to)) = habit.section(section.direction) else {
         return false;
     };
-    offer.seats_left > 0
-        && habit
-            .week_days
-            .has(paris_day_from_monday(offer.departure_time))
-        && is_within(stops, offer.section, from, to)
+    habit.week_days.has(paris_day_from_monday(departure_time))
+        && is_within(stops, section, from, to)
+}
+
+pub fn suits(stops: &[StopOnLine], offer: &Offer, habit: &Habit) -> bool {
+    offer.seats_left > 0 && concerns(stops, offer.section, offer.departure_time, habit)
 }
 
 pub fn by_liane(rows: Vec<(Uuid, Option<i32>, StopOnLine)>) -> HashMap<Uuid, Line> {
@@ -412,6 +418,18 @@ pub mod tests {
         let mine = habit(&ids, "1111111", Direction::Both);
         assert!(!suits(&stops, &stops_short, &mine));
         assert!(!suits(&stops, &starts_late, &mine));
+    }
+
+    #[test]
+    fn a_full_trip_still_concerns_me_though_it_does_not_suit_me() {
+        let (stops, ids) = line();
+        let offer = Offer {
+            seats_left: 0,
+            ..monday_offer(TripDirection::Outbound, &ids[0], &ids[3])
+        };
+        let mine = habit(&ids, "1000000", Direction::Both);
+        assert!(!suits(&stops, &offer, &mine));
+        assert!(concerns(&stops, offer.section, offer.departure_time, &mine));
     }
 
     #[test]

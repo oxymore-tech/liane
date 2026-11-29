@@ -1082,6 +1082,76 @@ fn week_days_around(departure: &Value, ticked: bool) -> String {
 
 #[tokio::test]
 #[ignore = "exige TEST_DATABASE_URL"]
+async fn a_new_trip_is_pushed_only_to_members_on_their_days_and_section() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(3).await;
+    let (a, b, c) = (&points[0], &points[1], &points[2]);
+    let liane = app
+        .create_liane(&admin, &unique_name("Prévenus"), &[a, b, c])
+        .await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (driver, _) = app.new_member("Denis", liane_id, a, c).await;
+    let departure = json!(in_minutes(120));
+    let on_days = week_days_around(&departure, true);
+    let off_days = week_days_around(&departure, false);
+
+    let join =
+        |name: &'static str, board: &Point, alight: &Point, days: String, way: &'static str| {
+            let app = &app;
+            let body = common::membership(board, alight, &days, way, false);
+            async move {
+                let (token, _) = app.new_user(name).await;
+                let (status, _) = app
+                    .post(&format!("/liane/{liane_id}/membership"), Some(&token), body)
+                    .await;
+                assert_eq!(status, StatusCode::OK);
+                app.subscribe_device(&token).await
+            }
+        };
+    let concerned = join("Olga", a, b, on_days.clone(), "Outbound").await;
+    let on_another_day = join("Nina", a, b, off_days, "Both").await;
+    let off_section = join("Paula", b, c, on_days.clone(), "Both").await;
+    let the_other_way = join("Rita", a, b, on_days, "Return").await;
+
+    let trip = propose(
+        &app,
+        liane_id,
+        &driver,
+        json!({
+            "departure_time": departure,
+            "direction": "Outbound",
+            "seat_count": 2,
+            "from_stop_id": a.id,
+            "to_stop_id": b.id,
+        }),
+    )
+    .await;
+
+    let announced = app.pushes.expect(&concerned, "Nouveau trajet").await;
+    assert_eq!(
+        announced.url,
+        format!("/trajet/{}", trip["id"].as_str().unwrap())
+    );
+    app.pushes.settle().await;
+    assert!(app.pushes.sent_to(&on_another_day).is_empty());
+    assert!(app.pushes.sent_to(&off_section).is_empty());
+    assert!(app.pushes.sent_to(&the_other_way).is_empty());
+
+    let (_, thread) = app
+        .get(&format!("/liane/{liane_id}/message"), Some(&driver))
+        .await;
+    assert!(
+        thread["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| message["kind"] == "TripProposed")
+    );
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
 async fn proposed_trips_keep_only_those_on_my_days_covering_my_section_with_a_seat_left() {
     let app = TestApp::spawn().await;
     let admin = app.admin_token().await;
