@@ -34,6 +34,7 @@ pub struct RallyingPoint {
 /// Un point vu par l'administration. `source` : origine du point (`bnlc`, `mairie`…), absente s'il a été
 /// créé à la main. `edited_at` : dernière création ou modification à la main. `lianes` : noms des lianes
 /// qui s'y arrêtent, désactivées comprises ; `active_liane_count` ne compte que les lianes actives.
+/// `city_population` : population de sa commune, absente si la commune est inconnue.
 #[derive(Debug, Serialize, FromRow)]
 pub struct AdminRallyingPoint {
     #[sqlx(flatten)]
@@ -43,6 +44,7 @@ pub struct AdminRallyingPoint {
     pub edited_at: Option<DateTime<Utc>>,
     pub lianes: Vec<String>,
     pub active_liane_count: i32,
+    pub city_population: Option<i32>,
 }
 
 /// Un type inconnu est gardé tel quel pour être refusé avec `InvalidKind`, comme les autres champs.

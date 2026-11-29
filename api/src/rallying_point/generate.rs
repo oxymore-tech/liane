@@ -6,6 +6,7 @@ use tracing::info;
 
 use crate::error::Result;
 use crate::rallying_point::model::RallyingPointKind;
+use crate::rallying_point::service;
 
 const MIN_DISTANCE_METERS: f64 = 375.0;
 const EARTH_RADIUS_METERS: f64 = 6_371_000.0;
@@ -298,6 +299,7 @@ pub async fn generate(db: &PgPool, test_only: bool) -> Result<SyncReport> {
 
     info!("clustering {} raw points...", points.len());
     let report = sync(db, &sources, cluster(points)).await?;
+    service::refresh_city_population(db, None).await?;
     info!("rallying points generated: {report:?}");
     Ok(report)
 }

@@ -5,6 +5,7 @@ mod common;
 
 use api::rallying_point::generate::{SourcePoint, SyncReport, sync};
 use api::rallying_point::model::RallyingPointKind;
+use api::rallying_point::service::refresh_city_population;
 use common::{FakeOsrm, Point, TestApp, fake_osrm, membership, tile_of, unique_name};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -788,4 +789,88 @@ async fn a_point_tells_how_many_active_lianes_stop_there() {
         .get(&format!("/rallying_point/{}", a.id), Some(&admin))
         .await;
     assert_eq!(read["lianes"], json!([name]));
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_point_carries_the_population_of_its_commune() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+    let mut body = point_body(&token(), lat, lng);
+    body["zip_code"] = json!("48320");
+    body["city"] = json!("Ispagnac");
+
+    let (status, created) = app
+        .post("/rallying_point", Some(&admin), body.clone())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert_eq!(created["city_population"], 895);
+
+    body["zip_code"] = json!("48000");
+    body["city"] = json!("Mende");
+    let path = format!("/rallying_point/{}", created["id"].as_str().unwrap());
+    let (_, moved) = app.put(&path, Some(&admin), body).await;
+    assert_eq!(moved["city_population"], 12464);
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_point_of_an_unknown_commune_has_no_population() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+
+    let (_, created) = app
+        .post(
+            "/rallying_point",
+            Some(&admin),
+            point_body(&token(), lat, lng),
+        )
+        .await;
+
+    assert_eq!(created["city"], "Testville");
+    assert_eq!(created["city_population"], Value::Null);
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn refreshing_populations_fills_generated_points_and_keeps_hand_edits() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let source = Source::new(&app);
+    let mut generated = source.point("a", "Mende", 0);
+    generated.label = token();
+    let edited_label = token();
+    sync(
+        &app.db,
+        &[&source.name],
+        vec![generated, source.point("b", &token(), 1)],
+    )
+    .await
+    .unwrap();
+    let (a_id, ..) = stored(&app, &source, "a").await;
+    let (b_id, ..) = stored(&app, &source, "b").await;
+    let mut edit = point_body(&edited_label, source.lat, source.lng + 0.1);
+    edit["city"] = json!("Mende");
+    app.put(&format!("/rallying_point/{b_id}"), Some(&admin), edit)
+        .await;
+    sqlx::query("UPDATE rallying_point SET city_population = NULL WHERE id = ANY($1)")
+        .bind(vec![a_id, b_id])
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    refresh_city_population(&app.db, None).await.unwrap();
+
+    let read = async |id: Uuid| {
+        app.get(&format!("/rallying_point/{id}"), Some(&admin))
+            .await
+            .1
+    };
+    assert_eq!(read(a_id).await["city_population"], 12464);
+    let edited = read(b_id).await;
+    assert_eq!(edited["city_population"], 12464);
+    assert_eq!(edited["label"], edited_label);
+    assert!(edited["edited_at"].is_string());
 }

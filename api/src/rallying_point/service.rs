@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
-use sqlx::PgPool;
+use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::error::{AppError, Result};
 use crate::liane;
+use crate::rallying_point::commune;
 use crate::rallying_point::model::{
     AdminRallyingPoint, KindInput, RallyingPoint, RallyingPointInput, RallyingPointKind,
 };
@@ -28,6 +29,7 @@ const ADMIN_SELECT: &str = r#"
         rp.city,
         rp.place_count,
         rp.is_active,
+        rp.city_population,
         split_part(rp.source_key, ':', 1) AS source,
         rp.edited_at,
         COALESCE(
@@ -237,6 +239,7 @@ pub async fn create(db: &PgPool, input: &RallyingPointInput) -> Result<AdminRall
     .bind(input.is_active)
     .fetch_one(db)
     .await?;
+    refresh_city_population(db, Some(&id)).await?;
 
     find_admin(db, &id).await?.ok_or(AppError::NotFound)
 }
@@ -315,6 +318,7 @@ pub async fn update(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    refresh_city_population(db, Some(id)).await?;
 
     let has_moved = (input.lat - lat).abs() > MOVE_TOLERANCE_DEGREES
         || (input.lng - lng).abs() > MOVE_TOLERANCE_DEGREES;
@@ -325,6 +329,54 @@ pub async fn update(
     }
 
     find_admin(db, id).await
+}
+
+#[derive(FromRow)]
+struct CommuneOfPoint {
+    id: Uuid,
+    source_key: Option<String>,
+    zip_code: String,
+    city: String,
+    city_population: Option<i32>,
+}
+
+pub async fn refresh_city_population(db: &PgPool, only: Option<&Uuid>) -> Result<u64> {
+    let points = sqlx::query_as::<_, CommuneOfPoint>(
+        r#"
+            SELECT id, source_key, zip_code, city, city_population
+            FROM rallying_point
+            WHERE $1::uuid IS NULL OR id = $1
+        "#,
+    )
+    .bind(only)
+    .fetch_all(db)
+    .await?;
+
+    let (ids, populations): (Vec<Uuid>, Vec<Option<i32>>) = points
+        .into_iter()
+        .map(|point| {
+            let population =
+                commune::population(point.source_key.as_deref(), &point.zip_code, &point.city);
+            (point, population)
+        })
+        .filter(|(point, population)| point.city_population != *population)
+        .map(|(point, population)| (point.id, population))
+        .unzip();
+
+    let refreshed = sqlx::query(
+        r#"
+            UPDATE rallying_point rp
+            SET city_population = fresh.population
+            FROM UNNEST($1::uuid[], $2::int4[]) AS fresh(id, population)
+            WHERE rp.id = fresh.id
+        "#,
+    )
+    .bind(ids)
+    .bind(populations)
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(refreshed)
 }
 
 struct ValidPoint<'a> {

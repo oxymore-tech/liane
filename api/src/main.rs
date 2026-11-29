@@ -109,6 +109,7 @@ async fn try_main() -> Result<()> {
         pool.clone(),
         notifier.clone(),
     ));
+    tokio::spawn(refresh_city_population(pool.clone()));
 
     let app = app(pool.clone(), settings.config.clone(), notifier, sms)
         .layer(trace_layer)
@@ -177,6 +178,13 @@ async fn shutdown_signals() {
         _ = sigterm.recv() => ()
     }
     info!("Shutdown requested, waiting for requests in progress");
+}
+
+async fn refresh_city_population(pool: sqlx::PgPool) {
+    match api::rallying_point::service::refresh_city_population(&pool, None).await {
+        Ok(count) => info!(count, "city populations refreshed"),
+        Err(err) => warn!("city populations not refreshed: {err:?}"),
+    }
 }
 
 async fn shutdown_deadline() {

@@ -5,6 +5,7 @@ use crate::rallying_point::handler::{
     admin_search, bbox, create, generate_points, get_one, search, snap, update,
 };
 
+mod commune;
 pub mod generate;
 mod handler;
 pub mod model;
