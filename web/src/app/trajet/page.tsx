@@ -47,7 +47,7 @@ export default function MyTripsPage() {
         <MascotNote>
           <p>
             Aucun trajet à venir. Ouvrez une de vos lianes pour proposer un
-            trajet ou vous inscrire à celui d'un autre membre.
+            trajet, ou inscrivez-vous à celui d'un autre membre.
           </p>
           <Link href="/liane" className={buttonClass("primary")}>
             Voir mes lianes
@@ -57,6 +57,14 @@ export default function MyTripsPage() {
       {trips?.upcoming.map((trip) => (
         <TripCard key={trip.id} trip={trip} showLiane />
       ))}
+      {trips && trips.proposed.length > 0 && (
+        <>
+          <h2 className={sectionTitleClass}>Proposés dans mes lianes</h2>
+          {trips.proposed.map((trip) => (
+            <TripCard key={trip.id} trip={trip} showLiane />
+          ))}
+        </>
+      )}
       {trips && trips.past.length > 0 && (
         <>
           <h2 className={sectionTitleClass}>Passés</h2>

@@ -214,7 +214,8 @@ export type TripDetail = Trip & {
   };
 };
 
-export type MyTrips = { upcoming: Trip[]; past: Trip[] };
+/** `proposed` : trajets ouverts à l'inscription dans mes lianes, où je n'ai pas encore de rôle. */
+export type MyTrips = { upcoming: Trip[]; proposed: Trip[]; past: Trip[] };
 
 export type TripInput = {
   departure_time: string;

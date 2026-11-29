@@ -557,6 +557,12 @@ export default function TripPage() {
         trip.state === "Planned" &&
         trip.seats_left === 0 && <Card>Ce trajet est complet.</Card>}
       <Participants trip={trip} currentUserId={user.id} />
+      <Link
+        href={`/l/${trip.liane.slug}/messages`}
+        className={buttonClass("secondary")}
+      >
+        Écrire à la liane
+      </Link>
       {trip.is_open && trip.my_role && (
         <div className="px-1">
           <CostShareNotice
