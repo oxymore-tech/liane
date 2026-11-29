@@ -36,6 +36,7 @@ type MapColors = {
   encre: string;
   gris: string;
   white: string;
+  mascotte: string;
 };
 
 let colors: MapColors | null = null;
@@ -55,6 +56,7 @@ export function mapColors(): MapColors {
       encre: color("encre"),
       gris: color("gris"),
       white: color("white"),
+      mascotte: color("mascotte"),
     };
   }
   return colors;

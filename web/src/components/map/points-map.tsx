@@ -1,6 +1,7 @@
 "use client";
 
-import type { ExpressionSpecification } from "maplibre-gl";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { ExpressionSpecification, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Layer,
@@ -12,11 +13,15 @@ import {
   Source,
 } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { AdminRallyingPoint } from "@/api/types";
+import {
+  listAdminCommunes,
+  listAdminRallyingPointsIn,
+} from "@/api/rallying-points";
+import type { AdminCommune, AdminRallyingPoint, MapBounds } from "@/api/types";
+import { useDebounce } from "@/components/hooks";
 import {
   COMMUNE_RANKS,
-  type Commune,
-  groupByCommune,
+  communeRank,
 } from "@/components/rallying-point/commune";
 import {
   BUBBLE_BASE_RADIUS,
@@ -44,6 +49,12 @@ const OTHER_COMMUNE_LAYER_IDS = COMMUNE_RANKS.map(
 const COMMUNE_LAYER_IDS = [STOP_COMMUNE_LAYER_ID, ...OTHER_COMMUNE_LAYER_IDS];
 const POINTS_LAYER_ID = "points-map-point";
 const INTERACTIVE_LAYER_IDS = [...COMMUNE_LAYER_IDS, POINTS_LAYER_ID];
+const HIGHLIGHT_RADIUS = 13;
+const FOCUS_MAX_ZOOM = 14;
+const VIEW_SETTLE_MS = 250;
+/** La vue demandée déborde un peu de l'écran, pour qu'un petit déplacement ne montre pas de vide. */
+const VIEW_MARGIN = 0.25;
+const VIEW_PRECISION = 3;
 /** En dessous, une bulle par commune ; à partir de là, les points eux-mêmes. Jamais les deux. */
 const POINTS_MIN_ZOOM = 12;
 const COMMUNE_FOCUS_MAX_ZOOM = 14;
@@ -86,39 +97,40 @@ const HAS_STOP: ExpressionSpecification = ["get", "has_stop"];
 const BUBBLE_SIZE = zoomScaled("radius", 1 / BUBBLE_BASE_RADIUS);
 const BY_IMPORTANCE: ExpressionSpecification = ["-", 0, ["get", "priority"]];
 
-const bubbleRadius = (commune: Commune) => {
-  const radius = COMMUNE_RANKS[commune.rank].radius;
-  if (!commune.hasStop) {
+const bubbleRadius = (commune: AdminCommune) => {
+  const radius = COMMUNE_RANKS[communeRank(commune.population)].radius;
+  if (!commune.has_stop) {
     return radius;
   }
   return Math.max(
     radius,
-    commune.points.length > 1 ? OTHER_MIN_RADIUS : STOP_MIN_RADIUS,
+    commune.point_count > 1 ? OTHER_MIN_RADIUS : STOP_MIN_RADIUS,
   );
 };
 
-const bubbleTone = (commune: Commune, radius: number): BubbleTone => {
-  if (commune.hasStop) {
+const bubbleTone = (commune: AdminCommune, radius: number): BubbleTone => {
+  if (commune.has_stop) {
     return "Stop";
   }
   return radius < OTHER_MIN_RADIUS ? "Minor" : "Other";
 };
 
-const communeFeature = (commune: Commune) => {
+const communeFeature = (commune: AdminCommune) => {
   const radius = bubbleRadius(commune);
-  const size = nameSize(commune.rank);
+  const rank = communeRank(commune.population);
+  const size = nameSize(rank);
   return {
     type: "Feature" as const,
     properties: {
       key: commune.key,
       name: commune.name,
-      bubble: bubbleImage(bubbleTone(commune, radius), commune.points.length),
+      bubble: bubbleImage(bubbleTone(commune, radius), commune.point_count),
       radius,
-      rank: commune.rank,
+      rank,
       name_size: size,
       name_offset: radius / size,
-      has_stop: commune.hasStop,
-      priority: commune.population,
+      has_stop: commune.has_stop,
+      priority: commune.population ?? 0,
     },
     geometry: {
       type: "Point" as const,
@@ -127,7 +139,7 @@ const communeFeature = (commune: Commune) => {
   };
 };
 
-const communeFeatures = (communes: Commune[]) => ({
+const communeFeatures = (communes: AdminCommune[]) => ({
   type: "FeatureCollection" as const,
   features: communes.map(communeFeature),
 });
@@ -168,49 +180,104 @@ const labelLayout = {
   "text-max-width": 8,
 };
 
+type MapView = MapBounds & { showsPoints: boolean };
+
+const rounded = (value: number) => Number(value.toFixed(VIEW_PRECISION));
+
+function viewOf(map: MapLibreMap): MapView {
+  const bounds = map.getBounds();
+  const latMargin = (bounds.getNorth() - bounds.getSouth()) * VIEW_MARGIN;
+  const lngMargin = (bounds.getEast() - bounds.getWest()) * VIEW_MARGIN;
+  return {
+    south: rounded(bounds.getSouth() - latMargin),
+    west: rounded(bounds.getWest() - lngMargin),
+    north: rounded(bounds.getNorth() + latMargin),
+    east: rounded(bounds.getEast() + lngMargin),
+    showsPoints: map.getZoom() >= POINTS_MIN_ZOOM,
+  };
+}
+
+const boundsKey = (view: MapBounds | null) =>
+  view ? [view.south, view.west, view.north, view.east] : [];
+
 /**
- * Carte des points trouvés, cadrée sur eux. Vue de loin, une bulle pleine par commune, avec son
- * nombre de points : plus la commune est peuplée, plus sa bulle est grosse ; verte si elle a un
- * arrêt de liane. Quand la place manque, les communes avec arrêt passent d'abord, puis les plus
- * peuplées : les autres réapparaissent en zoomant. Toucher une commune zoome sur ses points.
+ * Carte des points de ralliement : elle montre ce que contient la vue, pas les résultats d'une
+ * recherche. Vue de loin, une bulle pleine par commune, avec son nombre de points : plus la commune
+ * est peuplée, plus sa bulle est grosse ; verte si elle a un arrêt de liane. Quand la place manque,
+ * les communes avec arrêt passent d'abord, puis les plus peuplées : les autres apparaissent en
+ * zoomant. Vue de près, les points eux-mêmes. `highlighted` : les points à cadrer et à entourer.
  */
 export default function PointsMap({
-  points,
+  highlighted,
   onSelect,
 }: {
-  points: AdminRallyingPoint[];
+  highlighted: AdminRallyingPoint[];
   onSelect: (id: string) => void;
 }) {
   const mapRef = useRef<MapRef>(null);
   const [loaded, setLoaded] = useState(false);
   const [overPoint, setOverPoint] = useState(false);
+  const [communeView, setCommuneView] = useState<MapBounds | null>(null);
+  const [pointView, setPointView] = useState<MapBounds | null>(null);
+  const settledCommuneView = useDebounce(communeView, VIEW_SETTLE_MS);
+  const settledPointView = useDebounce(pointView, VIEW_SETTLE_MS);
   const style = useMemo(() => mapStyle("Detailed"), []);
   const colors = mapColors();
   const halo = { "text-halo-color": colors.white, "text-halo-width": 1.5 };
 
-  const communes = useMemo(() => groupByCommune(points), [points]);
+  const { data: communes = [] } = useQuery({
+    queryKey: ["admin-point-map", "commune", ...boundsKey(settledCommuneView)],
+    queryFn: () => listAdminCommunes(settledCommuneView as MapBounds),
+    enabled: settledCommuneView !== null,
+    placeholderData: keepPreviousData,
+  });
+  const { data: points = [] } = useQuery({
+    queryKey: ["admin-point-map", "point", ...boundsKey(settledPointView)],
+    queryFn: () => listAdminRallyingPointsIn(settledPointView as MapBounds),
+    enabled: settledPointView !== null,
+    placeholderData: keepPreviousData,
+  });
+
   const communeData = useMemo(() => communeFeatures(communes), [communes]);
   const pointData = useMemo(() => pointFeatures(points), [points]);
+  const highlightData = useMemo(
+    () => pointFeatures(highlighted),
+    [highlighted],
+  );
+  const communeNames = useMemo(
+    () => communes.map((commune) => commune.name),
+    [communes],
+  );
 
   useEffect(() => {
-    const bounds = boundsOf(points);
+    const bounds = boundsOf(highlighted);
     if (!loaded || !bounds) return;
     mapRef.current?.fitBounds(bounds, {
       padding: 48,
-      maxZoom: 13,
+      maxZoom: FOCUS_MAX_ZOOM,
       duration: 0,
     });
-  }, [loaded, points]);
+  }, [loaded, highlighted]);
+
+  const followView = (map: MapLibreMap) => {
+    const { showsPoints, ...bounds } = viewOf(map);
+    if (showsPoints) {
+      setPointView(bounds);
+      return;
+    }
+    setCommuneView(bounds);
+  };
 
   const zoomOnCommune = (key: string) => {
     const commune = communes.find((candidate) => candidate.key === key);
-    const bounds = boundsOf(commune?.points ?? []);
-    const camera =
-      bounds &&
-      mapRef.current?.cameraForBounds(bounds, {
-        padding: 64,
-        maxZoom: COMMUNE_FOCUS_MAX_ZOOM,
-      });
+    if (!commune) return;
+    const camera = mapRef.current?.cameraForBounds(
+      [
+        [commune.west, commune.south],
+        [commune.east, commune.north],
+      ],
+      { padding: 64, maxZoom: COMMUNE_FOCUS_MAX_ZOOM },
+    );
     if (!camera) return;
     mapRef.current?.easeTo({
       ...camera,
@@ -220,6 +287,7 @@ export default function PointsMap({
 
   const onLoad = (event: MapEvent) => {
     provideBubbleImages(event.target);
+    followView(event.target);
     setLoaded(true);
   };
 
@@ -242,12 +310,13 @@ export default function PointsMap({
       interactiveLayerIds={INTERACTIVE_LAYER_IDS}
       onClick={onClick}
       onLoad={onLoad}
+      onMoveEnd={(event) => followView(event.target)}
       onMouseEnter={() => setOverPoint(true)}
       onMouseLeave={() => setOverPoint(false)}
       cursor={overPoint ? "pointer" : "grab"}
     >
       <NavigationControl position="top-right" showCompass={false} />
-      <PlaceNamesLayer except={communes.map((commune) => commune.name)} />
+      <PlaceNamesLayer except={communeNames} />
       {loaded && (
         <Source id="points-map-commune" type="geojson" data={communeData}>
           {COMMUNE_RANKS.map((rank, index) => ({ rank, index }))
@@ -320,6 +389,18 @@ export default function PointsMap({
           paint={{
             "text-color": ["case", STOP_FILTER, colors.encre, colors.gris],
             ...halo,
+          }}
+        />
+      </Source>
+      <Source id="points-map-highlight" type="geojson" data={highlightData}>
+        <Layer
+          id="points-map-highlight"
+          type="circle"
+          paint={{
+            "circle-radius": HIGHLIGHT_RADIUS,
+            "circle-color": "transparent",
+            "circle-stroke-width": 3,
+            "circle-stroke-color": colors.mascotte,
           }}
         />
       </Source>

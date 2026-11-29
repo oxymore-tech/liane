@@ -24,7 +24,8 @@ export type RallyingPoint = {
 /**
  * Un point vu par l'administration. `source` : origine du point, absente s'il a été créé à la main.
  * `edited_at` : dernière création ou modification à la main. `lianes` : noms des lianes qui s'y arrêtent.
- * `city_population` : population de sa commune, absente si la commune est inconnue.
+ * `city_population` et `city_insee` : population et code INSEE de sa commune, absents si elle est
+ * inconnue.
  */
 export type AdminRallyingPoint = RallyingPoint & {
   source: string | null;
@@ -32,6 +33,28 @@ export type AdminRallyingPoint = RallyingPoint & {
   lianes: string[];
   active_liane_count: number;
   city_population: number | null;
+  city_insee: string | null;
+};
+
+export type MapBounds = {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+};
+
+/**
+ * Une commune et tous ses points, où qu'ils soient. `key` : son code INSEE, sinon code postal et nom,
+ * sinon l'identifiant du point seul. Les bornes sont celles de ses points.
+ */
+export type AdminCommune = MapBounds & {
+  key: string;
+  name: string;
+  lat: number;
+  lng: number;
+  population: number | null;
+  point_count: number;
+  has_stop: boolean;
 };
 
 export type RallyingPointInput = Omit<RallyingPoint, "id">;

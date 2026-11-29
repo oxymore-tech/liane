@@ -73,7 +73,10 @@ sont alors des lignes droites. Pour un OSRM local, copier les fichiers `occitani
 (36 000 points, 2 secondes) : `POST /api/rallying_point/generate` avec un compte administrateur. La commande
 peut être relancée : elle met à jour les points par leur clé d'origine sans changer leurs identifiants.
 Un administrateur ajoute ou modifie un point dans `/admin/point` (`POST /api/rallying_point`,
-`PUT /api/rallying_point/{id}`) : la régénération ne touche plus à ce point.
+`PUT /api/rallying_point/{id}`) : la régénération ne touche plus à ce point. La carte de cet écran suit la
+vue : de loin, les communes (`GET /api/rallying_point/admin/commune`, celles qui ont un arrêt de liane d'abord,
+puis les plus peuplées, 100 au plus) ; de près, les points (`GET /api/rallying_point/admin/bbox`). Les points
+d'une commune sont regroupés par code INSEE (`city_insee`), à défaut par code postal et nom normalisé.
 
 Vérifications :
 

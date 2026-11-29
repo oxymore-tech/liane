@@ -37,7 +37,7 @@ export function PointsLegend() {
         >
           Autre commune
         </Entry>
-        <li>Touchez-la pour voir ses points.</li>
+        <li>Zoomez ou touchez une commune pour en voir plus.</li>
       </ul>
       <ul aria-label="Légende de la carte, vue de près" className={rowClass}>
         <Entry
