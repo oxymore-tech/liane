@@ -13,11 +13,11 @@ use crate::message;
 use crate::message::model::{MessageContent, TripRequestReference};
 use crate::notification::Notifier;
 use crate::notification::push::PushNotification;
-use crate::trip::line::{self, Section, StopOnLine};
-use crate::trip::model::{TripDirection, TripStop, TripUser};
+use crate::trip::line::{self, Line, Section, StopOnLine};
+use crate::trip::model::{StopTime, TripDirection, TripStop, TripUser};
 use crate::trip::rules::{self, Refusal};
 use crate::trip::service::{
-    find_stops, is_public_liane, member_section, pseudo, refused, section_distance,
+    find_lines, find_stops, is_public_liane, member_section, pseudo, refused, section_distance,
 };
 
 /// Par défaut, le tronçon de l'adhésion du demandeur, dans le sens demandé.
@@ -42,6 +42,7 @@ pub struct TripRequest {
     pub from_stop: TripStop,
     pub to_stop: TripStop,
     pub is_mine: bool,
+    pub stop_times: Vec<StopTime>,
 }
 
 #[derive(Debug, FromRow)]
@@ -155,9 +156,10 @@ pub async fn list_open_of_liane(
     .bind(liane_id)
     .fetch_all(db)
     .await?;
+    let line = find_line(db, liane_id).await?;
     Ok(rows
         .into_iter()
-        .map(|row| to_request(row, &viewer.id))
+        .map(|row| to_request(row, &viewer.id, &line))
         .collect())
 }
 
@@ -253,11 +255,23 @@ async fn find_open(db: &PgPool, id: &Uuid, viewer_id: &Uuid) -> Result<Option<Tr
     .bind(id)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|row| to_request(row, viewer_id)))
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let line = find_line(db, &row.liane_id).await?;
+    Ok(Some(to_request(row, viewer_id, &line)))
 }
 
-fn to_request(row: TripRequestRow, viewer_id: &Uuid) -> TripRequest {
+async fn find_line(db: &PgPool, liane_id: &Uuid) -> Result<Line> {
+    Ok(find_lines(db, &[*liane_id])
+        .await?
+        .remove(liane_id)
+        .unwrap_or_default())
+}
+
+fn to_request(row: TripRequestRow, viewer_id: &Uuid, line: &Line) -> TripRequest {
     TripRequest {
+        stop_times: line::stop_times_through(line, row.direction, &row.from_id, row.departure_time),
         id: row.id,
         liane_id: row.liane_id,
         is_mine: &row.user_id == viewer_id,

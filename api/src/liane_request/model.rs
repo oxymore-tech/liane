@@ -14,6 +14,10 @@ impl WeekDays {
     pub fn has_any_day(&self) -> bool {
         self.0.contains('1')
     }
+
+    pub fn has(&self, day_from_monday: usize) -> bool {
+        self.0.as_bytes().get(day_from_monday) == Some(&b'1')
+    }
 }
 
 impl TryFrom<String> for WeekDays {

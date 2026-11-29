@@ -1061,8 +1061,157 @@ async fn the_driver_and_the_passengers_are_reminded_once_when_gestures_open() {
     assert_eq!(reminders_of(&bystander_device), 0);
 }
 
+fn week_days_around(departure: &Value, ticked: bool) -> String {
+    use chrono::Datelike;
+    let day = chrono::DateTime::parse_from_rfc3339(departure.as_str().unwrap())
+        .unwrap()
+        .weekday()
+        .num_days_from_monday() as usize;
+    // Paris est en avance sur UTC : le jour du départ y est celui d'UTC ou le lendemain.
+    let around = [day, (day + 1) % 7];
+    (0..7)
+        .map(|index| {
+            if around.contains(&index) == ticked {
+                '1'
+            } else {
+                '0'
+            }
+        })
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn proposed_trips_keep_only_those_on_my_days_covering_my_section_with_a_seat_left() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(3).await;
+    let (a, b, c) = (&points[0], &points[1], &points[2]);
+    let liane = app
+        .create_liane(&admin, &unique_name("Filtre"), &[a, b, c])
+        .await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (driver, _) = app.new_member("Denis", liane_id, a, c).await;
+    let whole = propose(&app, liane_id, &driver, trip_input(120, "Outbound", 1)).await;
+    let short = propose(
+        &app,
+        liane_id,
+        &driver,
+        json!({
+            "departure_time": in_minutes(180),
+            "direction": "Outbound",
+            "seat_count": 2,
+            "from_stop_id": a.id,
+            "to_stop_id": b.id,
+        }),
+    )
+    .await;
+    let back = propose(&app, liane_id, &driver, trip_input(240, "Return", 2)).await;
+
+    let join =
+        |name: &'static str, board: &Point, alight: &Point, days: String, way: &'static str| {
+            let app = &app;
+            let body = common::membership(board, alight, &days, way, false);
+            async move {
+                let (token, _) = app.new_user(name).await;
+                let (status, _) = app
+                    .post(&format!("/liane/{liane_id}/membership"), Some(&token), body)
+                    .await;
+                assert_eq!(status, StatusCode::OK);
+                token
+            }
+        };
+    let on_days = week_days_around(&whole["departure_time"], true);
+    let off_days = week_days_around(&whole["departure_time"], false);
+    let mine = |token: String| {
+        let app = &app;
+        async move { app.get("/trip/mine", Some(&token)).await.1 }
+    };
+    let ids = |trips: &Value| -> Vec<Value> {
+        trips["proposed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|trip| trip["id"].clone())
+            .collect()
+    };
+
+    let both_ways = mine(join("Paula", b, c, on_days.clone(), "Both").await).await;
+    assert_eq!(
+        ids(&both_ways),
+        vec![whole["id"].clone(), back["id"].clone()]
+    );
+    assert_eq!(both_ways["unsuited_proposed_count"], 1);
+
+    let outbound_only = mine(join("Olga", a, b, on_days.clone(), "Outbound").await).await;
+    assert_eq!(
+        ids(&outbound_only),
+        vec![whole["id"].clone(), short["id"].clone()]
+    );
+    assert_eq!(outbound_only["unsuited_proposed_count"], 1);
+
+    let other_days = mine(join("Nina", a, c, off_days, "Both").await).await;
+    assert_eq!(ids(&other_days), Vec::<Value>::new());
+    assert_eq!(other_days["unsuited_proposed_count"], 3);
+
+    let late = join("Lina", a, c, on_days, "Outbound").await;
+    let (status, _) = app
+        .post(
+            &format!("/trip/{}/passenger", whole["id"].as_str().unwrap()),
+            Some(&join("Rita", a, c, "1111111".to_string(), "Both").await),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let once_full = mine(late).await;
+    assert_eq!(ids(&once_full), Vec::<Value>::new());
+    assert_eq!(once_full["unsuited_proposed_count"], 3);
+}
+
 fn request_input(minutes: i64, direction: &str) -> Value {
     json!({ "departure_time": in_minutes(minutes), "direction": direction })
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_request_tells_when_a_driver_must_leave_each_stop_to_pass_on_time() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(3).await;
+    let (a, b, c) = (&points[0], &points[1], &points[2]);
+    let liane = app
+        .create_liane(&admin, &unique_name("Décalage"), &[a, b, c])
+        .await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (paula, _) = app.new_member("Paula", liane_id, b, c).await;
+    sqlx::query("UPDATE liane SET duration_seconds = 3600 WHERE id = $1::uuid")
+        .bind(liane_id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let distance_of = |index: usize| liane["stop_distances"][index].as_i64().unwrap();
+    let minutes_from_a_to_b = (3600 * distance_of(1) / distance_of(2) + 30) / 60;
+
+    let (status, request) = app
+        .post(
+            &format!("/liane/{liane_id}/trip_request"),
+            Some(&paula),
+            request_input(120, "Outbound"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let minutes_at = |stop: &Point| {
+        let stop_time = request["stop_times"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|stop_time| stop_time["stop_id"] == stop.id.to_string())
+            .expect("heure de passage");
+        minutes_after_departure(&request, stop_time)
+    };
+    assert_eq!(minutes_at(b), 0);
+    assert_eq!(minutes_at(a), -minutes_from_a_to_b);
+    assert_eq!(minutes_at(c), 60 - minutes_from_a_to_b);
 }
 
 #[tokio::test]

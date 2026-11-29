@@ -4,6 +4,9 @@ use chrono::{DateTime, Duration, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::fr_time::paris_day_from_monday;
+use crate::liane::model::Direction;
+use crate::liane_request::model::WeekDays;
 use crate::trip::model::{StopTime, TripDirection, TripStop};
 
 #[derive(Debug, Clone, FromRow)]
@@ -129,6 +132,85 @@ pub fn stop_times(line: &Line, trip: Section, departure_time: DateTime<Utc>) -> 
         .collect()
 }
 
+pub fn stop_times_through(
+    line: &Line,
+    direction: TripDirection,
+    anchor: &Uuid,
+    anchor_time: DateTime<Utc>,
+) -> Vec<StopTime> {
+    let by_ordinal = |stop: &&StopOnLine| stop.ordinal;
+    let (Some(first), Some(last)) = (
+        line.stops.iter().min_by_key(by_ordinal),
+        line.stops.iter().max_by_key(by_ordinal),
+    ) else {
+        return Vec::new();
+    };
+    let (from, to) = match direction {
+        TripDirection::Outbound => (first, last),
+        TripDirection::Return => (last, first),
+    };
+    let whole = Section {
+        direction,
+        from: &from.rallying_point_id,
+        to: &to.rallying_point_id,
+    };
+    let times = stop_times(line, whole, anchor_time);
+    let Some(shift) = times
+        .iter()
+        .find(|stop_time| &stop_time.stop_id == anchor)
+        .map(|at_anchor| anchor_time - at_anchor.time)
+    else {
+        return Vec::new();
+    };
+    times
+        .into_iter()
+        .map(|stop_time| StopTime {
+            time: stop_time.time + shift,
+            ..stop_time
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct Habit {
+    pub liane_id: Uuid,
+    pub board_rp_id: Uuid,
+    pub alight_rp_id: Uuid,
+    pub week_days: WeekDays,
+    pub direction: Direction,
+}
+
+impl Habit {
+    fn section(&self, direction: TripDirection) -> Option<(&Uuid, &Uuid)> {
+        match (direction, self.direction) {
+            (TripDirection::Outbound, Direction::Outbound | Direction::Both) => {
+                Some((&self.board_rp_id, &self.alight_rp_id))
+            }
+            (TripDirection::Return, Direction::Return | Direction::Both) => {
+                Some((&self.alight_rp_id, &self.board_rp_id))
+            }
+            _ => None,
+        }
+    }
+}
+
+pub struct Offer<'a> {
+    pub section: Section<'a>,
+    pub departure_time: DateTime<Utc>,
+    pub seats_left: i32,
+}
+
+pub fn suits(stops: &[StopOnLine], offer: &Offer, habit: &Habit) -> bool {
+    let Some((from, to)) = habit.section(offer.section.direction) else {
+        return false;
+    };
+    offer.seats_left > 0
+        && habit
+            .week_days
+            .has(paris_day_from_monday(offer.departure_time))
+        && is_within(stops, offer.section, from, to)
+}
+
 pub fn by_liane(rows: Vec<(Uuid, Option<i32>, StopOnLine)>) -> HashMap<Uuid, Line> {
     let mut lines: HashMap<Uuid, Line> = HashMap::new();
     for (liane_id, duration_seconds, stop) in rows {
@@ -250,6 +332,121 @@ pub mod tests {
                 .collect(),
         };
         assert!(stop_times(&flat, section, departure()).is_empty());
+    }
+
+    #[test]
+    fn passing_times_through_a_stop_start_before_it_and_keep_its_time() {
+        let (stops, ids) = line();
+        let line = Line {
+            duration_seconds: Some(45 * 60),
+            stops,
+        };
+        let outbound = stop_times_through(&line, TripDirection::Outbound, &ids[1], departure());
+        assert_eq!(minutes_after_departure(&outbound), vec![-15, 0, 15, 30]);
+
+        let back = stop_times_through(&line, TripDirection::Return, &ids[1], departure());
+        assert_eq!(
+            back.first().map(|stop_time| stop_time.stop_id),
+            Some(ids[3])
+        );
+        assert_eq!(minutes_after_departure(&back), vec![-30, -15, 0, 15]);
+
+        let unknown = Line {
+            duration_seconds: None,
+            ..line
+        };
+        assert!(
+            stop_times_through(&unknown, TripDirection::Outbound, &ids[1], departure()).is_empty()
+        );
+    }
+
+    fn habit(ids: &[Uuid], week_days: &str, direction: Direction) -> Habit {
+        Habit {
+            liane_id: Uuid::now_v7(),
+            board_rp_id: ids[1],
+            alight_rp_id: ids[2],
+            week_days: WeekDays::try_from(week_days.to_string()).unwrap(),
+            direction,
+        }
+    }
+
+    fn monday_offer<'a>(direction: TripDirection, from: &'a Uuid, to: &'a Uuid) -> Offer<'a> {
+        Offer {
+            section: Section {
+                direction,
+                from,
+                to,
+            },
+            departure_time: departure(),
+            seats_left: 1,
+        }
+    }
+
+    #[test]
+    fn a_trip_on_one_of_my_days_covering_my_section_with_a_seat_left_suits_me() {
+        let (stops, ids) = line();
+        let offer = monday_offer(TripDirection::Outbound, &ids[0], &ids[3]);
+        assert!(suits(
+            &stops,
+            &offer,
+            &habit(&ids, "1000000", Direction::Both)
+        ));
+    }
+
+    #[test]
+    fn a_trip_on_a_day_i_did_not_tick_does_not_suit_me() {
+        let (stops, ids) = line();
+        let offer = monday_offer(TripDirection::Outbound, &ids[0], &ids[3]);
+        assert!(!suits(
+            &stops,
+            &offer,
+            &habit(&ids, "0111111", Direction::Both)
+        ));
+    }
+
+    #[test]
+    fn a_trip_that_does_not_cover_my_whole_section_does_not_suit_me() {
+        let (stops, ids) = line();
+        let stops_short = monday_offer(TripDirection::Outbound, &ids[0], &ids[1]);
+        let starts_late = monday_offer(TripDirection::Outbound, &ids[2], &ids[3]);
+        let mine = habit(&ids, "1111111", Direction::Both);
+        assert!(!suits(&stops, &stops_short, &mine));
+        assert!(!suits(&stops, &starts_late, &mine));
+    }
+
+    #[test]
+    fn a_full_trip_does_not_suit_me() {
+        let (stops, ids) = line();
+        let full = Offer {
+            seats_left: 0,
+            ..monday_offer(TripDirection::Outbound, &ids[0], &ids[3])
+        };
+        assert!(!suits(
+            &stops,
+            &full,
+            &habit(&ids, "1111111", Direction::Both)
+        ));
+    }
+
+    #[test]
+    fn a_return_trip_suits_me_only_if_i_also_travel_back() {
+        let (stops, ids) = line();
+        let back = monday_offer(TripDirection::Return, &ids[3], &ids[0]);
+        assert!(suits(
+            &stops,
+            &back,
+            &habit(&ids, "1111111", Direction::Both)
+        ));
+        assert!(suits(
+            &stops,
+            &back,
+            &habit(&ids, "1111111", Direction::Return)
+        ));
+        assert!(!suits(
+            &stops,
+            &back,
+            &habit(&ids, "1111111", Direction::Outbound)
+        ));
     }
 
     #[test]

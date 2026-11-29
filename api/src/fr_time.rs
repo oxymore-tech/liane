@@ -48,6 +48,12 @@ pub fn paris_month(at: DateTime<Utc>) -> NaiveDate {
         .expect("first day of month")
 }
 
+pub fn paris_day_from_monday(at: DateTime<Utc>) -> usize {
+    (at + Duration::hours(paris_offset_hours(at)))
+        .weekday()
+        .num_days_from_monday() as usize
+}
+
 /// Heure d'été du dernier dimanche de mars au dernier dimanche d'octobre, bascule à 1 h UTC.
 fn paris_offset_hours(at: DateTime<Utc>) -> i64 {
     let switch = |month| {
@@ -100,6 +106,13 @@ mod tests {
             day_and_time(utc(2026, 7, 14, 22, 5)),
             "mercredi 15 juillet à 00:05"
         );
+    }
+
+    #[test]
+    fn the_week_day_is_the_one_in_paris_when_utc_is_still_the_day_before() {
+        assert_eq!(paris_day_from_monday(utc(2026, 11, 30, 12, 0)), 0);
+        assert_eq!(paris_day_from_monday(utc(2026, 11, 30, 23, 30)), 1);
+        assert_eq!(paris_day_from_monday(utc(2026, 7, 5, 22, 30)), 0);
     }
 
     #[test]

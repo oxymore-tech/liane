@@ -13,7 +13,9 @@ use crate::message;
 use crate::message::model::{MessageContent, TripReference};
 use crate::notification::Notifier;
 use crate::notification::push::PushNotification;
-use crate::trip::line::{self, Line, Section, StopOnLine, clamped_section, rank};
+use crate::trip::line::{
+    self, Habit, Line, Offer, Section, StopOnLine, clamped_section, rank, suits,
+};
 use crate::trip::model::{
     AdminProof, AdminTrip, BookingInput, GestureInput, GestureKind, MyGesture, MyTrips,
     PassengerRow, PositionInput, PositionStatus, Trip, TripDetail, TripDirection, TripInput,
@@ -226,11 +228,53 @@ pub async fn find_summary(db: &PgPool, id: &Uuid) -> Result<TripSummary> {
 }
 
 pub async fn list_mine(db: &PgPool, user_id: &Uuid) -> Result<MyTrips> {
+    let offered = find_trips(db, user_id, TripFilter::ProposedToUser(*user_id)).await?;
+    let habits = find_habits(db, user_id).await?;
+    let liane_ids: Vec<Uuid> = habits.iter().map(|habit| habit.liane_id).collect();
+    let lines = find_lines(db, &liane_ids).await?;
+    let (proposed, unsuited): (Vec<Trip>, Vec<Trip>) = offered
+        .into_iter()
+        .partition(|trip| suits_one_of(trip, &habits, &lines));
     Ok(MyTrips {
         upcoming: find_trips(db, user_id, TripFilter::OpenOfUser(*user_id)).await?,
-        proposed: find_trips(db, user_id, TripFilter::ProposedToUser(*user_id)).await?,
+        proposed,
+        unsuited_proposed_count: unsuited.len(),
         past: find_trips(db, user_id, TripFilter::PastOfUser(*user_id)).await?,
     })
+}
+
+fn suits_one_of(trip: &Trip, habits: &[Habit], lines: &HashMap<Uuid, Line>) -> bool {
+    let offer = Offer {
+        section: Section {
+            direction: trip.direction,
+            from: &trip.from_stop.id,
+            to: &trip.to_stop.id,
+        },
+        departure_time: trip.departure_time,
+        seats_left: trip.seats_left,
+    };
+    habits
+        .iter()
+        .filter(|habit| habit.liane_id == trip.liane.id)
+        .any(|habit| {
+            lines
+                .get(&habit.liane_id)
+                .is_some_and(|line| suits(&line.stops, &offer, habit))
+        })
+}
+
+async fn find_habits(db: &PgPool, user_id: &Uuid) -> Result<Vec<Habit>> {
+    let habits = sqlx::query_as::<_, Habit>(
+        r#"
+            SELECT liane_id, board_rp_id, alight_rp_id, week_days, direction
+            FROM liane_member
+            WHERE user_id = $1
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    Ok(habits)
 }
 
 pub async fn find_detail(db: &PgPool, id: &Uuid, viewer: &AuthUser) -> Result<TripDetail> {
@@ -903,7 +947,7 @@ async fn find_trips(db: &PgPool, viewer_id: &Uuid, filter: TripFilter) -> Result
         .collect())
 }
 
-async fn find_lines(db: &PgPool, liane_ids: &[Uuid]) -> Result<HashMap<Uuid, Line>> {
+pub async fn find_lines(db: &PgPool, liane_ids: &[Uuid]) -> Result<HashMap<Uuid, Line>> {
     let rows = sqlx::query_as::<_, LineStopRow>(
         r#"
             SELECT
