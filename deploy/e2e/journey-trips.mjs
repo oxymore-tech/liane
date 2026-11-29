@@ -58,13 +58,16 @@ async function joinLiane(page, firstName, lastName, from, to, canDrive) {
   await page.waitForURL(/\/connexion/);
   await login(page, randomPhone());
   await page.waitForURL(/\/l\/florac-mende/);
+  await fillJoinForm(page, firstName, lastName, from, to, canDrive);
+  await page.getByText("Vous êtes membre de cette liane").waitFor();
+}
+async function fillJoinForm(page, firstName, lastName, from, to, canDrive) {
   await page.getByLabel("Votre prénom", { exact: true }).fill(firstName);
   await page.getByLabel(/^Votre nom/).fill(lastName);
   await choose(page, "Je monte à", labelOf(from));
   await choose(page, "Je descends à", labelOf(to));
   if (canDrive) await page.getByLabel("Je peux conduire").check();
   await page.getByRole("button", { name: "Rejoindre la liane" }).click();
-  await page.getByText("Vous êtes membre de cette liane").waitFor();
 }
 async function openWallet(page) {
   await page.goto(BASE + "/profil");
@@ -118,9 +121,26 @@ await driver.getByRole("button", { name: "Je démarre" }).waitFor();
 await driver.getByText(/chaque passager qui a un porte-monnaie vous devra/).waitFor();
 await shot(driver, "03-trajet-conducteur-avant-depart");
 
-// 3. Paule (passagère, position accordée) s'inscrit
+// 3. Paule (passagère, position accordée) découvre le trajet sans compte : personne n'y est nommé.
+// Elle rejoint la liane depuis le trajet, y revient, puis s'inscrit.
 const paule = await newPage("passagère", located("Ispagnac"));
-await joinLiane(paule, "Paule", "Vidal", "Ispagnac", "Mende", false);
+await paule.goto(BASE + "/l/florac-mende");
+await paule.getByRole("heading", { name: "Prochains trajets" }).waitFor();
+await paule.getByRole("link", { name: "Rejoindre et prendre une place" }).scrollIntoViewIfNeeded();
+if ((await paule.getByText("Denis R.", { exact: false }).count()) !== 0) problems.push("la page publique de la liane nomme le conducteur");
+await shot(paule, "03b-liane-publique-prochains-trajets");
+await paule.goto(tripUrl);
+await paule.getByRole("link", { name: "Rejoindre et prendre une place" }).waitFor();
+if ((await paule.getByText("Denis R.", { exact: false }).count()) !== 0) problems.push("le trajet vu sans compte nomme le conducteur");
+await fullShot(paule, "03c-trajet-vu-sans-compte");
+await paule.getByRole("link", { name: "Rejoindre et prendre une place" }).click();
+await paule.waitForURL(/\/connexion/);
+await login(paule, randomPhone());
+await paule.waitForURL(/\/l\/florac-mende/);
+await fillJoinForm(paule, "Paule", "Vidal", "Ispagnac", "Mende", false);
+await paule.waitForURL(tripUrl);
+await paule.getByRole("button", { name: "M'inscrire à ce trajet" }).waitFor();
+log("retour au trajet après avoir rejoint la liane");
 await openWallet(paule);
 await paule.goto(BASE + "/l/florac-mende");
 await paule.getByRole("link", { name: /Conduit par Denis R\./ }).scrollIntoViewIfNeeded();
@@ -130,10 +150,12 @@ await paule.getByRole("button", { name: "M'inscrire à ce trajet" }).waitFor();
 log("inscription proposée:", (await paule.getByLabel("Je monte à").innerText()).trim() === liane.stops[1].label ? "montée à Ispagnac par défaut" : "montée par défaut inattendue");
 const announcedShare = (await paule.getByText(/^Partage des frais :/).innerText()).match(/[\d,]+\s€/)?.[0];
 if (!announcedShare) problems.push("pas de montant de partage des frais annoncé à la passagère avant l'inscription");
+if ((await paule.getByText(/^Montée vers \d\d:\d\d, arrivée vers \d\d:\d\d$/).count()) !== 1) problems.push("pas d'heure de passage annoncée avant l'inscription");
 await fullShot(paule, "05-trajet-inscription");
 await paule.getByRole("button", { name: "M'inscrire à ce trajet" }).click();
 await paule.getByRole("button", { name: "Je monte", exact: true }).waitFor();
 await paule.getByText(/^Partage des frais :.*À régler en fin de mois\./).waitFor();
+if ((await paule.getByText(/^Passage vers \d\d:\d\d à/).count()) !== 1) problems.push("pas d'heure de passage sur le trajet de la passagère inscrite");
 await fullShot(paule, "06-trajet-passagere-inscrite");
 
 // 4. Quentin (passager, position refusée) s'inscrit aussi
