@@ -174,7 +174,7 @@ await shot(paule, "07-messages-fil");
 await driver.goto(BASE + "/l/florac-mende/messages");
 await driver.getByLabel("Votre message").fill("Je pars dans trois minutes, rendez-vous devant la mairie.");
 await driver.getByRole("button", { name: "Envoyer" }).click();
-await driver.getByText("rendez-vous devant la mairie").waitFor();
+await driver.getByRole("list").getByText("rendez-vous devant la mairie").waitFor();
 await shot(driver, "08-messages-envoye");
 try {
   await paule.getByText("rendez-vous devant la mairie").waitFor({ timeout: 8000 });
@@ -318,6 +318,8 @@ await quentin.getByText(/vos jours lun, mar, mer, jeu, ven/).waitFor();
 await quentin.getByRole("link", { name: "Voir tous les trajets de la liane" }).waitFor();
 await quentin.getByRole("link", { name: "Modifier" }).waitFor();
 log("proposés à Quentin:", await quentin.locator("section", { hasText: "Proposés dans mes lianes" }).locator("a[href^='/trajet/']").count(), "trajet(s) ;", (await quentin.getByText(/ne correspond(ent)? pas à vos jours/).count()) > 0 ? "des trajets écartés sont annoncés" : "aucun trajet écarté");
+await quentin.getByText(/Vous n'êtes inscrit à aucun trajet\. \d+ trajets? vous (est|sont) proposés? ci-dessous\./).waitFor();
+if ((await quentin.getByText("Aucun trajet à venir", { exact: false }).count()) !== 0) problems.push("la mascotte annonce aucun trajet alors que des trajets sont proposés");
 await fullShot(quentin, "18e-mes-trajets-proposes");
 await quentin.goto(BASE + "/l/florac-mende");
 await quentin.getByRole("heading", { name: "Prochains trajets" }).waitFor();
