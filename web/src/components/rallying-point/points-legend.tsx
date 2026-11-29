@@ -2,50 +2,43 @@ import type { ReactNode } from "react";
 import { cn } from "@/components/utils";
 
 const dotClass = "inline-block shrink-0 rounded-full border-2";
-const rowClass = "flex flex-wrap items-center gap-x-4 gap-y-1";
+const bubbleClass =
+  "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white";
+const rowClass = "flex flex-wrap items-center gap-x-3 gap-y-1";
 
 function Entry({ sign, children }: { sign: ReactNode; children: ReactNode }) {
   return (
-    <li className="flex items-center gap-2">
+    <li className="flex items-center gap-1.5">
       {sign}
       {children}
     </li>
   );
 }
 
-/**
- * Ce que veulent dire les ronds de la carte des points, dans les mêmes tailles et couleurs : un
- * anneau pour une commune vue de loin, un rond plein pour un point vu de près.
- */
 export function PointsLegend() {
   return (
     <div className="flex flex-col gap-1 px-1 text-sm text-gris">
       <ul aria-label="Légende de la carte, vue de loin" className={rowClass}>
         <Entry
           sign={
-            <span
-              aria-hidden
-              className={cn(dotClass, "h-5 w-5 border-liane bg-pale")}
-            />
+            <span aria-hidden className={cn(bubbleClass, "bg-liane")}>
+              3
+            </span>
           }
         >
-          Commune avec un arrêt de liane
+          Commune avec arrêt
         </Entry>
         <Entry
           sign={
-            <span
-              aria-hidden
-              className={cn(dotClass, "h-4 w-4 border-gris bg-white")}
-            />
+            <span aria-hidden className={cn(bubbleClass, "bg-gris")}>
+              2
+            </span>
           }
         >
           Autre commune
         </Entry>
+        <li>Touchez-la pour voir ses points.</li>
       </ul>
-      <p>
-        Plus la commune est peuplée, plus son rond est gros. Touchez une commune
-        pour voir ses points.
-      </p>
       <ul aria-label="Légende de la carte, vue de près" className={rowClass}>
         <Entry
           sign={

@@ -13,10 +13,10 @@ export type Commune = {
 
 /** Classes d'importance d'une commune, de la ville au village, selon sa population. */
 export const COMMUNE_RANKS = [
-  { minPopulation: 10_000, radius: 16, labelMinZoom: 0 },
-  { minPopulation: 2_000, radius: 12, labelMinZoom: 0 },
-  { minPopulation: 500, radius: 9, labelMinZoom: 8 },
-  { minPopulation: 0, radius: 6, labelMinZoom: 9 },
+  { minPopulation: 10_000, radius: 18, nameMinZoom: 0 },
+  { minPopulation: 2_000, radius: 13, nameMinZoom: 0 },
+  { minPopulation: 500, radius: 9, nameMinZoom: 8 },
+  { minPopulation: 0, radius: 4, nameMinZoom: 10 },
 ];
 
 export const isStop = (point: AdminRallyingPoint) =>

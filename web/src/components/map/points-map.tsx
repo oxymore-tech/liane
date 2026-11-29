@@ -4,6 +4,7 @@ import type { ExpressionSpecification } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Layer,
+  type MapEvent,
   Map as MapGL,
   type MapLayerMouseEvent,
   type MapRef,
@@ -18,6 +19,12 @@ import {
   groupByCommune,
 } from "@/components/rallying-point/commune";
 import {
+  BUBBLE_BASE_RADIUS,
+  type BubbleTone,
+  bubbleImage,
+  provideBubbleImages,
+} from "./commune-bubble";
+import {
   boundsOf,
   DEFAULT_VIEW,
   MAP_FONT,
@@ -30,66 +37,88 @@ import {
 } from "./map-style";
 import { PlaceNamesLayer } from "./place-names-layer";
 
-const COMMUNES_LAYER_ID = "points-map-commune";
+const STOP_COMMUNE_LAYER_ID = "points-map-commune-stop";
+const OTHER_COMMUNE_LAYER_IDS = COMMUNE_RANKS.map(
+  (_, rank) => `points-map-commune-${rank}`,
+);
+const COMMUNE_LAYER_IDS = [STOP_COMMUNE_LAYER_ID, ...OTHER_COMMUNE_LAYER_IDS];
 const POINTS_LAYER_ID = "points-map-point";
+const INTERACTIVE_LAYER_IDS = [...COMMUNE_LAYER_IDS, POINTS_LAYER_ID];
 /** En dessous, une bulle par commune ; à partir de là, les points eux-mêmes. Jamais les deux. */
 const POINTS_MIN_ZOOM = 12;
 const COMMUNE_FOCUS_MAX_ZOOM = 14;
-const STOP_PRIORITY = 100_000_000;
+const FAR_ZOOM = 7;
+const NEAR_ZOOM = 10;
+const FAR_SCALE = 0.6;
+const STOP_MIN_RADIUS = 7;
+const OTHER_MIN_RADIUS = 9;
+const NAME_GAP_EMS = 0.6;
+
+/** Une grandeur de la bulle, réduite vue de loin pour que les bulles ne s'empilent pas. */
+const zoomScaled = (
+  property: string,
+  factor = 1,
+  base = 0,
+): ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  FAR_ZOOM,
+  ["+", base, ["*", ["get", property], factor * FAR_SCALE]],
+  NEAR_ZOOM,
+  ["+", base, ["*", ["get", property], factor]],
+];
+
+const NAME_ANCHORS = [
+  "top" as const,
+  "bottom" as const,
+  "left" as const,
+  "right" as const,
+  "top-left" as const,
+  "top-right" as const,
+  "bottom-left" as const,
+  "bottom-right" as const,
+];
+
+const nameSize = (rank: number) => (rank === 0 ? 14 : 12);
 
 const HAS_STOP: ExpressionSpecification = ["get", "has_stop"];
-// Vues de loin, les bulles rétrécissent pour ne pas s'empiler.
-const COMMUNE_RADIUS: ExpressionSpecification = [
-  "interpolate",
-  ["linear"],
-  ["zoom"],
-  7,
-  ["*", ["get", "radius"], 0.25],
-  POINTS_MIN_ZOOM,
-  ["get", "radius"],
-];
-const COMMUNE_STROKE_WIDTH: ExpressionSpecification = [
-  "interpolate",
-  ["linear"],
-  ["zoom"],
-  7,
-  1,
-  POINTS_MIN_ZOOM,
-  2,
-];
-const COMMUNE_TEXT_FIELD: ExpressionSpecification = [
-  "case",
-  ["==", ["get", "detail"], ""],
-  ["get", "name"],
-  [
-    "format",
-    ["get", "name"],
-    {},
-    "\n",
-    {},
-    ["get", "detail"],
-    { "font-scale": 0.85 },
-  ],
-];
+const BUBBLE_SIZE = zoomScaled("radius", 1 / BUBBLE_BASE_RADIUS);
+const BY_IMPORTANCE: ExpressionSpecification = ["-", 0, ["get", "priority"]];
 
-const labelSize = (rank: number) => (rank === 0 ? 13 : 11);
+const bubbleRadius = (commune: Commune) => {
+  const radius = COMMUNE_RANKS[commune.rank].radius;
+  if (!commune.hasStop) {
+    return radius;
+  }
+  return Math.max(
+    radius,
+    commune.points.length > 1 ? OTHER_MIN_RADIUS : STOP_MIN_RADIUS,
+  );
+};
 
-const pointsLabel = (count: number) => (count > 1 ? `${count} points` : "");
+const bubbleTone = (commune: Commune, radius: number): BubbleTone => {
+  if (commune.hasStop) {
+    return "Stop";
+  }
+  return radius < OTHER_MIN_RADIUS ? "Minor" : "Other";
+};
 
 const communeFeature = (commune: Commune) => {
-  const radius = COMMUNE_RANKS[commune.rank].radius;
-  const labelRank = commune.hasStop ? 0 : commune.rank;
+  const radius = bubbleRadius(commune);
+  const size = nameSize(commune.rank);
   return {
     type: "Feature" as const,
     properties: {
       key: commune.key,
       name: commune.name,
-      detail: pointsLabel(commune.points.length),
+      bubble: bubbleImage(bubbleTone(commune, radius), commune.points.length),
       radius,
-      label_rank: labelRank,
-      label_offset: 0.3 + radius / labelSize(labelRank),
+      rank: commune.rank,
+      name_size: size,
+      name_offset: radius / size,
       has_stop: commune.hasStop,
-      priority: commune.population + (commune.hasStop ? STOP_PRIORITY : 0),
+      priority: commune.population,
     },
     geometry: {
       type: "Point" as const,
@@ -121,6 +150,17 @@ const pointFeatures = (points: AdminRallyingPoint[]) => ({
   })),
 });
 
+const nameLayout = {
+  "text-font": MAP_FONT,
+  "text-size": ["get", "name_size"] as ExpressionSpecification,
+  "text-padding": 1,
+  "text-max-width": 8,
+  "text-variable-anchor": NAME_ANCHORS,
+  "text-justify": "auto" as const,
+  "text-radial-offset": zoomScaled("name_offset", 1, NAME_GAP_EMS),
+  "symbol-sort-key": BY_IMPORTANCE,
+};
+
 const labelLayout = {
   "text-font": MAP_FONT,
   "text-size": 11,
@@ -129,9 +169,10 @@ const labelLayout = {
 };
 
 /**
- * Carte des points trouvés, cadrée sur eux. Vue de loin, une bulle par commune : plus la commune est
- * peuplée, plus sa bulle est grosse et plus tôt son nom s'affiche ; une commune qui a un arrêt de liane
- * est verte et toujours nommée. Toucher une commune zoome sur ses points.
+ * Carte des points trouvés, cadrée sur eux. Vue de loin, une bulle pleine par commune, avec son
+ * nombre de points : plus la commune est peuplée, plus sa bulle est grosse ; verte si elle a un
+ * arrêt de liane. Quand la place manque, les communes avec arrêt passent d'abord, puis les plus
+ * peuplées : les autres réapparaissent en zoomant. Toucher une commune zoome sur ses points.
  */
 export default function PointsMap({
   points,
@@ -177,6 +218,11 @@ export default function PointsMap({
     });
   };
 
+  const onLoad = (event: MapEvent) => {
+    provideBubbleImages(event.target);
+    setLoaded(true);
+  };
+
   const onClick = (event: MapLayerMouseEvent) => {
     const properties = event.features?.[0]?.properties;
     if (!properties) return;
@@ -193,58 +239,64 @@ export default function PointsMap({
       initialViewState={DEFAULT_VIEW}
       mapStyle={style}
       attributionControl={false}
-      interactiveLayerIds={[COMMUNES_LAYER_ID, POINTS_LAYER_ID]}
+      interactiveLayerIds={INTERACTIVE_LAYER_IDS}
       onClick={onClick}
-      onLoad={() => setLoaded(true)}
+      onLoad={onLoad}
       onMouseEnter={() => setOverPoint(true)}
       onMouseLeave={() => setOverPoint(false)}
       cursor={overPoint ? "pointer" : "grab"}
     >
       <NavigationControl position="top-right" showCompass={false} />
       <PlaceNamesLayer except={communes.map((commune) => commune.name)} />
-      <Source id="points-map-commune" type="geojson" data={communeData}>
-        <Layer
-          id={COMMUNES_LAYER_ID}
-          type="circle"
-          maxzoom={POINTS_MIN_ZOOM}
-          layout={{ "circle-sort-key": ["get", "priority"] }}
-          paint={{
-            "circle-radius": COMMUNE_RADIUS,
-            "circle-color": ["case", HAS_STOP, colors.pale, colors.white],
-            "circle-stroke-width": COMMUNE_STROKE_WIDTH,
-            "circle-stroke-color": [
-              "case",
-              HAS_STOP,
-              colors.liane,
-              colors.gris,
-            ],
-          }}
-        />
-        {COMMUNE_RANKS.map((rank, index) => ({ rank, index }))
-          .reverse()
-          .map(({ rank, index }) => (
-            <Layer
-              key={index}
-              id={`points-map-commune-label-${index}`}
-              type="symbol"
-              minzoom={rank.labelMinZoom}
-              maxzoom={POINTS_MIN_ZOOM}
-              filter={["==", ["get", "label_rank"], index]}
-              layout={{
-                ...labelLayout,
-                "text-field": COMMUNE_TEXT_FIELD,
-                "text-size": labelSize(index),
-                "text-variable-anchor": ["top"],
-                "text-radial-offset": ["get", "label_offset"],
-                "symbol-sort-key": ["-", 0, ["get", "priority"]],
-              }}
-              paint={{
-                "text-color": ["case", HAS_STOP, colors.encre, colors.gris],
-                ...halo,
-              }}
-            />
-          ))}
-      </Source>
+      {loaded && (
+        <Source id="points-map-commune" type="geojson" data={communeData}>
+          {COMMUNE_RANKS.map((rank, index) => ({ rank, index }))
+            .reverse()
+            .map(({ rank, index }) => (
+              <Layer
+                key={index}
+                id={OTHER_COMMUNE_LAYER_IDS[index]}
+                type="symbol"
+                maxzoom={POINTS_MIN_ZOOM}
+                filter={[
+                  "all",
+                  ["!", HAS_STOP],
+                  ["==", ["get", "rank"], index],
+                ]}
+                layout={{
+                  ...nameLayout,
+                  "icon-image": ["get", "bubble"],
+                  "icon-size": BUBBLE_SIZE,
+                  "icon-padding": 0,
+                  "text-field": [
+                    "step",
+                    ["zoom"],
+                    "",
+                    rank.nameMinZoom,
+                    ["get", "name"],
+                  ],
+                  "text-optional": true,
+                }}
+                paint={{ "text-color": colors.encre, ...halo }}
+              />
+            ))}
+          <Layer
+            id={STOP_COMMUNE_LAYER_ID}
+            type="symbol"
+            maxzoom={POINTS_MIN_ZOOM}
+            filter={HAS_STOP}
+            layout={{
+              ...nameLayout,
+              "icon-image": ["get", "bubble"],
+              "icon-size": BUBBLE_SIZE,
+              "icon-padding": 0,
+              "text-field": ["get", "name"],
+              "text-optional": true,
+            }}
+            paint={{ "text-color": colors.liane, ...halo }}
+          />
+        </Source>
+      )}
       <Source id="points-map-point" type="geojson" data={pointData}>
         <Layer
           id={POINTS_LAYER_ID}
