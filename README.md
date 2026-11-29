@@ -1,5 +1,9 @@
 # Liane
 
+| Production (`main`) | Développement (`develop`) |
+|---|---|
+| [![Deploy](https://github.com/oxymore-tech/liane/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/oxymore-tech/liane/actions/workflows/deploy.yml?query=branch%3Amain) | [![Deploy](https://github.com/oxymore-tech/liane/actions/workflows/deploy.yml/badge.svg?branch=develop)](https://github.com/oxymore-tech/liane/actions/workflows/deploy.yml?query=branch%3Adevelop) |
+
 Liane est un service de covoiturage pour les territoires ruraux. Une **liane** est une ligne de covoiturage
 publique : un nom, des arrêts dans l'ordre, un tracé. Les habitants la rejoignent sur un tronçon, proposent des
 **trajets** datés, s'y inscrivent, et s'écrivent par **messages**. Chaque trajet fait produit une preuve de
