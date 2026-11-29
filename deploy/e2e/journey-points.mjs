@@ -53,24 +53,38 @@ await cardOf(admin, "Mairie de Mende").waitFor();
 log("recherche Mende :", (await cardOf(admin, "Mairie de Mende").innerText()).replace(/\n+/g, " | "));
 await shot(admin, "01-liste");
 
-// 1b. légende, puis la carte à trois distances : le département (une bulle par commune, les plus
-// peuplées nommées d'abord), les alentours, puis la rue après avoir touché une commune (ses points)
+// 1b. la carte suit la vue, pas les 30 résultats de la recherche : le département à l'ouverture (une
+// bulle par commune, les plus importantes d'abord), un résultat cadré et entouré, les alentours, puis
+// la rue après avoir touché une commune (ses points)
 const legend = (page) => page.getByRole("list", { name: "Légende de la carte, vue de loin" });
-const zoomOut = async (page, steps) => { for (let step = 0; step < steps; step++) { await page.getByRole("button", { name: "Zoom out" }).click(); await page.waitForTimeout(600); } };
+const zoomOut = async (page, steps) => { for (let step = 0; step < steps; step++) { await page.getByRole("button", { name: "Zoom out" }).click(); await page.waitForTimeout(900); } };
+const showOnMap = async (page, name) => { await cardOf(page, name).getByRole("button", { name: "Voir sur la carte" }).click(); await page.waitForTimeout(1500); };
+const canvasOf = (page) => page.locator(".maplibregl-canvas");
 await legend(admin).getByText("Commune avec arrêt").waitFor();
 await admin.getByRole("list", { name: "Légende de la carte, vue de près" }).getByText("Arrêt d'une liane").waitFor();
 await search(admin, "");
-await shot(admin, "01b-carte-alentours");
-await zoomOut(admin, 2);
 await shot(admin, "01c-carte-departement");
-await search(admin, "Ispagnac");
-await zoomOut(admin, 3);
-const canvas = admin.locator(".maplibregl-canvas");
-const fromAfar = await canvas.screenshot();
-await touchMap(admin, 0.5, 0.5);
-await admin.waitForTimeout(1500);
-if (fromAfar.equals(await canvas.screenshot())) problems.push("toucher une commune n'a pas zoomé sur ses points");
+const lozere = await api(admin, "GET", "/rallying_point/admin/commune?lat=44.1&lng=3&lat2=44.9&lng2=4&limit=200");
+log("communes de la vue du département :", lozere.length, "| premières :", lozere.slice(0, 4).map((commune) => `${commune.name} (${commune.point_count})`).join(", "));
+if (lozere.length <= 30) problems.push(`la vue du département ne montre que ${lozere.length} communes`);
+if (!lozere[0]?.has_stop) problems.push("les communes avec arrêt ne passent pas d'abord");
+const atOpening = await canvasOf(admin).screenshot();
+await search(admin, "Mende");
+await admin.getByLabel("Chercher un point").press("Enter");
+await admin.waitForTimeout(2000);
+if (atOpening.equals(await canvasOf(admin).screenshot())) problems.push("valider une recherche n'a pas recadré la carte");
+await shot(admin, "01e-carte-recherche-validee");
+await showOnMap(admin, "Mairie de Mende");
 await shot(admin, "01d-carte-rue");
+await zoomOut(admin, 4);
+await shot(admin, "01b-carte-alentours");
+await search(admin, "Ispagnac");
+await showOnMap(admin, "Mairie d'Ispagnac");
+await zoomOut(admin, 3);
+const fromAfar = await canvasOf(admin).screenshot();
+await touchMap(admin, 0.5, 0.5);
+await admin.waitForTimeout(2000);
+if (fromAfar.equals(await canvasOf(admin).screenshot())) problems.push("toucher une commune n'a pas zoomé sur ses points");
 await touchMap(admin, 0.5, 0.5);
 await admin.waitForURL(/\/admin\/point\/[0-9a-f-]+$/).catch(() => problems.push("après le zoom sur une commune, toucher son point n'ouvre pas sa fiche"));
 await admin.goto(BASE + "/admin/point");
@@ -153,14 +167,14 @@ if (!(await api(admin, "GET", `/rallying_point/${stop.id}`)).is_active) problems
 // 6. grand écran
 const wide = await newPage("grand écran", { width: 1280, height: 800 }, false);
 await legend(wide).waitFor();
-await wide.waitForTimeout(4000);
-await shot(wide, "08a-carte-alentours-1280");
-await zoomOut(wide, 2);
+// Deux pages ouvertes en rendu logiciel : les bulles de la vue mettent plusieurs secondes à se dessiner.
+await wide.waitForTimeout(10000);
 await shot(wide, "08b-carte-departement-1280");
-await search(wide, "Ispagnac");
-await zoomOut(wide, 3);
-await touchMap(wide, 0.5, 0.5);
+await search(wide, "Mende");
+await showOnMap(wide, "Mairie de Mende");
 await shot(wide, "08c-carte-rue-1280");
+await zoomOut(wide, 4);
+await shot(wide, "08a-carte-alentours-1280");
 await search(wide, "Mende");
 await cardOf(wide, "Mairie de Mende").waitFor();
 await shot(wide, "08-liste-1280");
