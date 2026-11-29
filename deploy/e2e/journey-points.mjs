@@ -53,6 +53,21 @@ await cardOf(admin, "Mairie de Mende").waitFor();
 log("recherche Mende :", (await cardOf(admin, "Mairie de Mende").innerText()).replace(/\n+/g, " | "));
 await shot(admin, "01-liste");
 
+// 1b. légende, puis regroupements : des points libres seulement (les arrêts de liane ne sont jamais
+// regroupés), carte dézoomée, toucher le groupe zoome dessus
+await admin.getByRole("list", { name: "Légende de la carte" }).getByText("Arrêt d'une liane").waitFor();
+await search(admin, "");
+await shot(admin, "01b-carte-tous-les-points");
+await search(admin, "Saint");
+const canvas = admin.locator(".maplibregl-canvas");
+for (let step = 0; step < 4; step++) { await admin.getByRole("button", { name: "Zoom out" }).click(); await admin.waitForTimeout(600); }
+await shot(admin, "01c-carte-regroupements");
+const grouped = await canvas.screenshot();
+await touchMap(admin, 0.5, 0.5);
+await admin.waitForTimeout(1500);
+if (grouped.equals(await canvas.screenshot())) problems.push("toucher un groupe de points n'a pas zoomé");
+await shot(admin, "01d-carte-apres-groupe");
+
 // 2. ajouter un point : libellé oublié, puis création
 await admin.getByRole("link", { name: "Ajouter un point" }).click();
 await admin.getByRole("heading", { name: "Nouveau point" }).waitFor();
@@ -129,6 +144,9 @@ if (!(await api(admin, "GET", `/rallying_point/${stop.id}`)).is_active) problems
 
 // 6. grand écran
 const wide = await newPage("grand écran", { width: 1280, height: 800 }, false);
+await wide.getByRole("list", { name: "Légende de la carte" }).waitFor();
+await wide.waitForTimeout(4000);
+await shot(wide, "08a-carte-1280");
 await search(wide, "Mende");
 await cardOf(wide, "Mairie de Mende").waitFor();
 await shot(wide, "08-liste-1280");
@@ -140,11 +158,11 @@ await wide.getByText(/sera recalculé à l'enregistrement/).waitFor();
 await shot(wide, "09-modifier-1280");
 
 // remise en état
-const { id: stopId, source, edited_at, lianes, ...original } = stop;
+const { id: stopId, source, edited_at, lianes, active_liane_count, ...original } = stop;
 await api(admin, "PUT", `/rallying_point/${stopId}`, original);
 const restored = await routeOf(admin);
 if (restored.line !== before.line) problems.push("le tracé de Florac – Mende n'est pas revenu à son état initial");
-const { id, source: _s, edited_at: _e, lianes: _l, ...point } = created;
+const { id, source: _s, edited_at: _e, lianes: _l, active_liane_count: _c, ...point } = created;
 await api(admin, "PUT", `/rallying_point/${id}`, { ...point, is_active: false });
 
 await browser.close();
