@@ -299,7 +299,7 @@ pub async fn generate(db: &PgPool, test_only: bool) -> Result<SyncReport> {
 
     info!("clustering {} raw points...", points.len());
     let report = sync(db, &sources, cluster(points)).await?;
-    service::refresh_city_population(db, None).await?;
+    service::refresh_commune(db, None).await?;
     info!("rallying points generated: {report:?}");
     Ok(report)
 }

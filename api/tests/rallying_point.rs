@@ -5,7 +5,7 @@ mod common;
 
 use api::rallying_point::generate::{SourcePoint, SyncReport, sync};
 use api::rallying_point::model::RallyingPointKind;
-use api::rallying_point::service::refresh_city_population;
+use api::rallying_point::service::refresh_commune;
 use common::{FakeOsrm, Point, TestApp, fake_osrm, membership, tile_of, unique_name};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -861,7 +861,7 @@ async fn refreshing_populations_fills_generated_points_and_keeps_hand_edits() {
         .await
         .unwrap();
 
-    refresh_city_population(&app.db, None).await.unwrap();
+    refresh_commune(&app.db, None).await.unwrap();
 
     let read = async |id: Uuid| {
         app.get(&format!("/rallying_point/{id}"), Some(&admin))
@@ -873,4 +873,340 @@ async fn refreshing_populations_fills_generated_points_and_keeps_hand_edits() {
     assert_eq!(edited["city_population"], 12464);
     assert_eq!(edited["label"], edited_label);
     assert!(edited["edited_at"].is_string());
+}
+
+struct Place<'a> {
+    label: &'a str,
+    city: &'a str,
+    kind: &'a str,
+    population: Option<i32>,
+    is_active: bool,
+}
+
+impl<'a> Place<'a> {
+    fn town_hall(city: &'a str, population: i32) -> Self {
+        Place {
+            label: city,
+            city,
+            kind: "TownHall",
+            population: Some(population),
+            is_active: true,
+        }
+    }
+
+    fn parking(label: &'a str, city: &'a str, population: i32) -> Self {
+        Place {
+            kind: "Parking",
+            label,
+            ..Place::town_hall(city, population)
+        }
+    }
+}
+
+async fn place_at(app: &TestApp, place: Place<'_>, lat: f64, lng: f64) -> Point {
+    let id: Uuid = sqlx::query_scalar(
+        r#"
+            INSERT INTO rallying_point (label, location, kind, zip_code, city, commune_key, city_population, is_active)
+            VALUES ($1, ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography, $4, '48000', $5, NULLIF($5, ''), $6, $7)
+            RETURNING id
+        "#,
+    )
+    .bind(place.label)
+    .bind(lat)
+    .bind(lng)
+    .bind(place.kind)
+    .bind(place.city)
+    .bind(place.population)
+    .bind(place.is_active)
+    .fetch_one(&app.db)
+    .await
+    .expect("point de ralliement");
+    Point { id, lat, lng }
+}
+
+fn view_path(route: &str, origin: (f64, f64), limit: usize) -> String {
+    let (lat, lng) = origin;
+    format!(
+        "/rallying_point/admin/{route}?lat={}&lng={}&lat2={}&lng2={}&limit={limit}",
+        lat - 0.05,
+        lng - 0.05,
+        lat + 0.05,
+        lng + 0.35
+    )
+}
+
+fn uuids(list: &Value) -> Vec<Uuid> {
+    ids(list)
+        .into_iter()
+        .map(|id| id.parse().unwrap())
+        .collect()
+}
+
+fn is_close(value: &Value, expected: f64) -> bool {
+    (value.as_f64().unwrap() - expected).abs() < 1e-9
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["name"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn the_communes_of_a_view_come_grouped_with_stops_first_then_by_population() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+    let suffix = token();
+    let city = |name: &str| format!("{name} {suffix}");
+    let (town, village, hamlet, elsewhere) = (
+        city("Ville"),
+        city("Village"),
+        city("Hameau"),
+        city("Ailleurs"),
+    );
+    let lone = city("Sans commune");
+
+    place_at(
+        &app,
+        Place::parking("Parking de la gare", &town, 20_000),
+        lat + 0.02,
+        lng + 0.02,
+    )
+    .await;
+    place_at(&app, Place::town_hall(&town, 20_000), lat, lng).await;
+    place_at(&app, Place::town_hall(&village, 300), lat, lng + 0.1).await;
+    place_at(&app, Place::town_hall(&hamlet, 40), lat, lng + 0.2).await;
+    let hamlet_stop = place_at(
+        &app,
+        Place::parking("Aire du col", &hamlet, 40),
+        lat + 1.0,
+        lng + 0.2,
+    )
+    .await;
+    let far_stop = place_at(
+        &app,
+        Place::town_hall(&elsewhere, 900_000),
+        lat + 1.0,
+        lng + 0.3,
+    )
+    .await;
+    let unknown = Place {
+        population: None,
+        ..Place::parking(&lone, "", 0)
+    };
+    place_at(&app, unknown, lat, lng + 0.3).await;
+    app.create_liane(&admin, &unique_name("Vue"), &[&hamlet_stop, &far_stop])
+        .await;
+
+    let (status, communes) = app
+        .get(&view_path("commune", (lat, lng), 100), Some(&admin))
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{communes}");
+    assert_eq!(
+        names(&communes),
+        vec![
+            hamlet.as_str(),
+            town.as_str(),
+            village.as_str(),
+            lone.as_str()
+        ]
+    );
+    let (hamlet_seen, town_seen, lone_seen) = (&communes[0], &communes[1], &communes[3]);
+    assert_eq!(hamlet_seen["has_stop"], true);
+    assert_eq!(hamlet_seen["point_count"], 2);
+    assert!(is_close(&hamlet_seen["north"], lat + 1.0));
+    assert_eq!(town_seen["has_stop"], false);
+    assert_eq!(town_seen["point_count"], 2);
+    assert_eq!(town_seen["population"], 20_000);
+    assert_eq!(town_seen["key"], town);
+    assert!(is_close(&town_seen["lat"], lat));
+    assert!(is_close(&town_seen["lng"], lng));
+    assert!(is_close(&town_seen["south"], lat));
+    assert!(is_close(&town_seen["east"], lng + 0.02));
+    assert_eq!(lone_seen["population"], Value::Null);
+    assert_eq!(lone_seen["point_count"], 1);
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_commune_without_town_hall_sits_at_the_middle_of_its_points() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+    let city = format!("Lieu-dit {}", token());
+    place_at(
+        &app,
+        Place::parking("Aire nord", &city, 120),
+        lat + 0.02,
+        lng,
+    )
+    .await;
+    place_at(
+        &app,
+        Place::parking("Aire sud", &city, 120),
+        lat - 0.02,
+        lng + 0.04,
+    )
+    .await;
+
+    let (_, communes) = app
+        .get(&view_path("commune", (lat, lng), 100), Some(&admin))
+        .await;
+
+    assert_eq!(names(&communes), vec![city.as_str()]);
+    assert!(is_close(&communes[0]["lat"], lat));
+    assert!(is_close(&communes[0]["lng"], lng + 0.02));
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn beyond_the_cap_only_the_most_important_communes_of_a_view_remain() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+    let suffix = token();
+    let city = |name: &str| format!("{name} {suffix}");
+    let (small, big, medium) = (city("Petite"), city("Grande"), city("Moyenne"));
+    place_at(&app, Place::town_hall(&small, 200), lat, lng).await;
+    place_at(&app, Place::town_hall(&big, 30_000), lat, lng + 0.1).await;
+    place_at(&app, Place::town_hall(&medium, 4_000), lat, lng + 0.2).await;
+
+    let (_, communes) = app
+        .get(&view_path("commune", (lat, lng), 2), Some(&admin))
+        .await;
+
+    assert_eq!(names(&communes), vec![big.as_str(), medium.as_str()]);
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn the_points_of_a_view_include_deactivated_ones_and_leave_out_the_rest() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+    let city = format!("Bourg {}", token());
+    let inside = place_at(&app, Place::town_hall(&city, 800), lat, lng).await;
+    let off = Place {
+        is_active: false,
+        ..Place::parking("Aire fermée", &city, 800)
+    };
+    let deactivated = place_at(&app, off, lat + 0.01, lng).await;
+    let stop = place_at(
+        &app,
+        Place::parking("Aire du pont", &city, 800),
+        lat,
+        lng + 0.1,
+    )
+    .await;
+    let outside = place_at(
+        &app,
+        Place::parking("Aire lointaine", &city, 800),
+        lat + 1.0,
+        lng,
+    )
+    .await;
+    app.create_liane(&admin, &unique_name("Pont"), &[&stop, &outside])
+        .await;
+
+    let (status, points) = app
+        .get(&view_path("bbox", (lat, lng), 100), Some(&admin))
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{points}");
+    assert_eq!(uuids(&points), vec![stop.id, deactivated.id, inside.id]);
+    assert_eq!(points[0]["active_liane_count"], 1);
+    assert_eq!(points[1]["is_active"], false);
+    assert_eq!(points[2]["city_population"], 800);
+
+    let (_, capped) = app
+        .get(&view_path("bbox", (lat, lng), 1), Some(&admin))
+        .await;
+    assert_eq!(uuids(&capped), vec![stop.id]);
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn the_map_of_points_is_reserved_to_administrators() {
+    let app = TestApp::spawn().await;
+    let (member, _) = app.new_user("Membre").await;
+    let origin = app.origin();
+
+    for route in ["commune", "bbox"] {
+        let path = view_path(route, origin, 10);
+        let (status, _) = app.get(&path, Some(&member)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{route}");
+        let (status, _) = app.get(&path, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{route}");
+    }
+}
+
+async fn create_in(app: &TestApp, admin: &str, zip_code: &str, city: &str, lng: f64) -> Value {
+    let mut body = point_body(&token(), app.origin().0, lng);
+    body["zip_code"] = json!(zip_code);
+    body["city"] = json!(city);
+    let (status, created) = app.post("/rallying_point", Some(admin), body).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    created
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn two_spellings_of_a_known_commune_fall_in_the_same_group_by_insee_code() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+
+    let short = create_in(&app, &admin, "48000", "St-Étienne-du-Valdonnez", lng).await;
+    let long = create_in(
+        &app,
+        &admin,
+        "48000",
+        "Saint-Étienne-du-Valdonnez",
+        lng + 0.1,
+    )
+    .await;
+    let (_, communes) = app
+        .get(&view_path("commune", (lat, lng), 100), Some(&admin))
+        .await;
+
+    assert_eq!(short["city_insee"], "48147");
+    assert_eq!(long["city_insee"], "48147");
+    assert_eq!(communes.as_array().unwrap().len(), 1, "{communes}");
+    assert_eq!(communes[0]["key"], "48147");
+    assert!(communes[0]["point_count"].as_i64().unwrap() >= 2);
+    assert!(communes[0]["population"].is_number());
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn two_spellings_of_an_unknown_commune_fall_in_the_same_group_by_zip_code_and_name() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let (lat, lng) = app.origin();
+    let suffix = token();
+
+    let accented = create_in(
+        &app,
+        &admin,
+        "00000",
+        &format!("Trifouilly-lès-Oies {suffix}"),
+        lng,
+    )
+    .await;
+    let plain = format!("TRIFOUILLY LES OIES {}", suffix.to_uppercase());
+    create_in(&app, &admin, "00000", &plain, lng + 0.1).await;
+    let (_, communes) = app
+        .get(&view_path("commune", (lat, lng), 100), Some(&admin))
+        .await;
+
+    assert_eq!(accented["city_insee"], Value::Null);
+    assert_eq!(communes.as_array().unwrap().len(), 1, "{communes}");
+    assert_eq!(communes[0]["key"], format!("00000 {plain}"));
+    assert_eq!(communes[0]["point_count"], 2);
+    assert_eq!(communes[0]["population"], Value::Null);
 }

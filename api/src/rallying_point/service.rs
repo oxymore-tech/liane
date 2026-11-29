@@ -5,9 +5,10 @@ use uuid::Uuid;
 
 use crate::error::{AppError, Result};
 use crate::liane;
-use crate::rallying_point::commune;
+use crate::rallying_point::commune::{self, Commune};
 use crate::rallying_point::model::{
-    AdminRallyingPoint, KindInput, RallyingPoint, RallyingPointInput, RallyingPointKind,
+    AdminCommune, AdminRallyingPoint, KindInput, RallyingPoint, RallyingPointInput,
+    RallyingPointKind,
 };
 
 const MAX_LABEL_LENGTH: usize = 255;
@@ -30,6 +31,7 @@ const ADMIN_SELECT: &str = r#"
         rp.place_count,
         rp.is_active,
         rp.city_population,
+        rp.city_insee,
         split_part(rp.source_key, ':', 1) AS source,
         rp.edited_at,
         COALESCE(
@@ -210,6 +212,110 @@ pub async fn admin_search(
     Ok(results)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct View {
+    pub south: f64,
+    pub west: f64,
+    pub north: f64,
+    pub east: f64,
+}
+
+impl View {
+    pub fn between(lat: f64, lng: f64, lat2: f64, lng2: f64) -> Self {
+        View {
+            south: lat.min(lat2),
+            west: lng.min(lng2),
+            north: lat.max(lat2),
+            east: lng.max(lng2),
+        }
+    }
+}
+
+pub async fn find_admin_communes(db: &PgPool, view: View, limit: i64) -> Result<Vec<AdminCommune>> {
+    let results = sqlx::query_as::<_, AdminCommune>(
+        r#"
+            WITH keyed AS (
+                SELECT
+                    rp.id,
+                    rp.label,
+                    rp.city,
+                    rp.kind,
+                    rp.city_population,
+                    rp.location::geometry AS position,
+                    COALESCE(rp.commune_key, rp.id::text) AS key,
+                    rp.is_active AND stop.rallying_point_id IS NOT NULL AS is_stop
+                FROM rallying_point rp
+                LEFT JOIN (
+                    SELECT DISTINCT s.rallying_point_id
+                    FROM liane_stop s
+                    INNER JOIN liane l ON l.id = s.liane_id
+                    WHERE l.is_active
+                ) stop ON stop.rallying_point_id = rp.id
+            ),
+            visible AS (
+                SELECT DISTINCT key
+                FROM keyed
+                WHERE position && ST_MakeEnvelope($2, $1, $4, $3, 4326)
+            )
+            SELECT
+                keyed.key,
+                COALESCE(NULLIF(mode() WITHIN GROUP (ORDER BY keyed.city), ''), MAX(keyed.label)) AS name,
+                COALESCE(
+                    (array_agg(ST_Y(position) ORDER BY keyed.id) FILTER (WHERE kind = 'TownHall'))[1],
+                    AVG(ST_Y(position))
+                ) AS lat,
+                COALESCE(
+                    (array_agg(ST_X(position) ORDER BY keyed.id) FILTER (WHERE kind = 'TownHall'))[1],
+                    AVG(ST_X(position))
+                ) AS lng,
+                MAX(keyed.city_population) AS population,
+                COUNT(*)::int AS point_count,
+                bool_or(keyed.is_stop) AS has_stop,
+                MIN(ST_Y(position)) AS south,
+                MIN(ST_X(position)) AS west,
+                MAX(ST_Y(position)) AS north,
+                MAX(ST_X(position)) AS east
+            FROM keyed
+            INNER JOIN visible ON visible.key = keyed.key
+            GROUP BY keyed.key
+            ORDER BY has_stop DESC, population DESC NULLS LAST, name, keyed.key
+            LIMIT $5
+        "#,
+    )
+    .bind(view.south)
+    .bind(view.west)
+    .bind(view.north)
+    .bind(view.east)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    Ok(results)
+}
+
+pub async fn find_admin_in_view(
+    db: &PgPool,
+    view: View,
+    limit: i64,
+) -> Result<Vec<AdminRallyingPoint>> {
+    let sql = format!(
+        r#"
+            {ADMIN_SELECT}
+            WHERE rp.location::geometry && ST_MakeEnvelope($2, $1, $4, $3, 4326)
+            ORDER BY active_liane_count DESC, rp.label, rp.id
+            LIMIT $5
+        "#
+    );
+    let results = sqlx::query_as::<_, AdminRallyingPoint>(&sql)
+        .bind(view.south)
+        .bind(view.west)
+        .bind(view.north)
+        .bind(view.east)
+        .bind(limit)
+        .fetch_all(db)
+        .await?;
+    Ok(results)
+}
+
 pub async fn find_admin(db: &PgPool, id: &Uuid) -> Result<Option<AdminRallyingPoint>> {
     let sql = format!("{ADMIN_SELECT} WHERE rp.id = $1");
     let result = sqlx::query_as::<_, AdminRallyingPoint>(&sql)
@@ -239,7 +345,7 @@ pub async fn create(db: &PgPool, input: &RallyingPointInput) -> Result<AdminRall
     .bind(input.is_active)
     .fetch_one(db)
     .await?;
-    refresh_city_population(db, Some(&id)).await?;
+    refresh_commune(db, Some(&id)).await?;
 
     find_admin(db, &id).await?.ok_or(AppError::NotFound)
 }
@@ -318,7 +424,7 @@ pub async fn update(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    refresh_city_population(db, Some(id)).await?;
+    refresh_commune(db, Some(id)).await?;
 
     let has_moved = (input.lat - lat).abs() > MOVE_TOLERANCE_DEGREES
         || (input.lng - lng).abs() > MOVE_TOLERANCE_DEGREES;
@@ -338,12 +444,28 @@ struct CommuneOfPoint {
     zip_code: String,
     city: String,
     city_population: Option<i32>,
+    city_insee: Option<String>,
+    commune_key: Option<String>,
 }
 
-pub async fn refresh_city_population(db: &PgPool, only: Option<&Uuid>) -> Result<u64> {
+impl CommuneOfPoint {
+    fn stored(&self) -> Commune {
+        Commune {
+            insee: self.city_insee.clone(),
+            population: self.city_population,
+            key: self.commune_key.clone(),
+        }
+    }
+
+    fn located(&self) -> Commune {
+        commune::locate(self.source_key.as_deref(), &self.zip_code, &self.city)
+    }
+}
+
+pub async fn refresh_commune(db: &PgPool, only: Option<&Uuid>) -> Result<u64> {
     let points = sqlx::query_as::<_, CommuneOfPoint>(
         r#"
-            SELECT id, source_key, zip_code, city, city_population
+            SELECT id, source_key, zip_code, city, city_population, city_insee, commune_key
             FROM rallying_point
             WHERE $1::uuid IS NULL OR id = $1
         "#,
@@ -352,27 +474,32 @@ pub async fn refresh_city_population(db: &PgPool, only: Option<&Uuid>) -> Result
     .fetch_all(db)
     .await?;
 
-    let (ids, populations): (Vec<Uuid>, Vec<Option<i32>>) = points
+    let stale: Vec<(Uuid, Commune)> = points
         .into_iter()
-        .map(|point| {
-            let population =
-                commune::population(point.source_key.as_deref(), &point.zip_code, &point.city);
-            (point, population)
-        })
-        .filter(|(point, population)| point.city_population != *population)
-        .map(|(point, population)| (point.id, population))
-        .unzip();
+        .map(|point| (point.id, point.stored(), point.located()))
+        .filter(|(_, stored, located)| stored != located)
+        .map(|(id, _, located)| (id, located))
+        .collect();
+    let ids: Vec<Uuid> = stale.iter().map(|(id, _)| *id).collect();
+    let populations: Vec<Option<i32>> = stale.iter().map(|(_, fresh)| fresh.population).collect();
+    let insee_codes: Vec<Option<String>> =
+        stale.iter().map(|(_, fresh)| fresh.insee.clone()).collect();
+    let keys: Vec<Option<String>> = stale.into_iter().map(|(_, fresh)| fresh.key).collect();
 
     let refreshed = sqlx::query(
         r#"
             UPDATE rallying_point rp
-            SET city_population = fresh.population
-            FROM UNNEST($1::uuid[], $2::int4[]) AS fresh(id, population)
+            SET city_population = fresh.population,
+                city_insee = fresh.insee,
+                commune_key = fresh.key
+            FROM UNNEST($1::uuid[], $2::int4[], $3::text[], $4::text[]) AS fresh(id, population, insee, key)
             WHERE rp.id = fresh.id
         "#,
     )
     .bind(ids)
     .bind(populations)
+    .bind(insee_codes)
+    .bind(keys)
     .execute(db)
     .await?
     .rows_affected();

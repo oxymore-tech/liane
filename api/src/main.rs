@@ -109,7 +109,7 @@ async fn try_main() -> Result<()> {
         pool.clone(),
         notifier.clone(),
     ));
-    tokio::spawn(refresh_city_population(pool.clone()));
+    tokio::spawn(refresh_commune(pool.clone()));
 
     let app = app(pool.clone(), settings.config.clone(), notifier, sms)
         .layer(trace_layer)
@@ -180,10 +180,10 @@ async fn shutdown_signals() {
     info!("Shutdown requested, waiting for requests in progress");
 }
 
-async fn refresh_city_population(pool: sqlx::PgPool) {
-    match api::rallying_point::service::refresh_city_population(&pool, None).await {
-        Ok(count) => info!(count, "city populations refreshed"),
-        Err(err) => warn!("city populations not refreshed: {err:?}"),
+async fn refresh_commune(pool: sqlx::PgPool) {
+    match api::rallying_point::service::refresh_commune(&pool, None).await {
+        Ok(count) => info!(count, "communes of rallying points refreshed"),
+        Err(err) => warn!("communes of rallying points not refreshed: {err:?}"),
     }
 }
 

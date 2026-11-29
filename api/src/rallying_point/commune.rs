@@ -35,17 +35,34 @@ struct CommuneIndex {
 
 static COMMUNE_INDEX: OnceLock<CommuneIndex> = OnceLock::new();
 
-pub fn population(source_key: Option<&str>, zip_code: &str, city: &str) -> Option<i32> {
+#[derive(Debug, PartialEq)]
+pub struct Commune {
+    pub insee: Option<String>,
+    pub population: Option<i32>,
+    pub key: Option<String>,
+}
+
+pub fn locate(source_key: Option<&str>, zip_code: &str, city: &str) -> Commune {
     let index = COMMUNE_INDEX.get_or_init(CommuneIndex::load);
-    source_key
-        .and_then(|key| index.population_by_insee.get(insee_of_source_key(key)))
-        .or_else(|| {
-            index
-                .insee_by_place
-                .get(&(zip_code.trim().to_string(), normalized(city)))
-                .and_then(|insee| index.population_by_insee.get(insee))
-        })
-        .copied()
+    let place = (zip_code.trim().to_string(), normalized(city));
+    let insee = source_key
+        .map(insee_of_source_key)
+        .filter(|insee| index.population_by_insee.contains_key(*insee))
+        .or_else(|| index.insee_by_place.get(&place).map(String::as_str));
+    Commune {
+        insee: insee.map(str::to_string),
+        population: insee
+            .and_then(|insee| index.population_by_insee.get(insee))
+            .copied(),
+        key: insee.map(str::to_string).or_else(|| place_key(&place)),
+    }
+}
+
+fn place_key((zip_code, name): &(String, String)) -> Option<String> {
+    if name.is_empty() {
+        return None;
+    }
+    Some(format!("{zip_code} {name}").trim().to_string())
 }
 
 impl CommuneIndex {
@@ -108,6 +125,14 @@ fn normalized(name: &str) -> String {
 mod tests {
     use super::*;
 
+    fn population(source_key: Option<&str>, zip_code: &str, city: &str) -> Option<i32> {
+        locate(source_key, zip_code, city).population
+    }
+
+    fn key(source_key: Option<&str>, zip_code: &str, city: &str) -> Option<String> {
+        locate(source_key, zip_code, city).key
+    }
+
     #[test]
     fn a_town_hall_gets_the_population_of_its_insee_code() {
         assert_eq!(population(Some("mairie:48095"), "", ""), Some(12464));
@@ -147,5 +172,34 @@ mod tests {
     fn an_unknown_commune_has_no_population() {
         assert_eq!(population(None, "00000", "Nulle-Part"), None);
         assert_eq!(population(None, "", ""), None);
+    }
+
+    #[test]
+    fn a_known_commune_is_keyed_by_its_insee_code_however_its_name_is_written() {
+        let from_source = locate(Some("mairie:48147"), "", "");
+        assert_eq!(from_source.insee.as_deref(), Some("48147"));
+        assert_eq!(from_source.key.as_deref(), Some("48147"));
+        assert_eq!(
+            key(None, "48000", "St-Étienne-du-Valdonnez"),
+            from_source.key
+        );
+        assert_eq!(
+            key(None, "48000", "SAINT ETIENNE DU VALDONNEZ"),
+            from_source.key
+        );
+    }
+
+    #[test]
+    fn an_unknown_commune_is_keyed_by_its_zip_code_and_normalized_name() {
+        let commune = locate(None, "00000", "Nulle-Part-lès-Bains");
+        assert_eq!(commune.insee, None);
+        assert_eq!(commune.key.as_deref(), Some("00000 NULLE PART LES BAINS"));
+        assert_eq!(key(None, "00000", "NULLE PART LÈS BAINS"), commune.key);
+    }
+
+    #[test]
+    fn a_point_without_commune_has_no_key() {
+        assert_eq!(key(None, "48000", ""), None);
+        assert_eq!(key(Some("liane:michel-labrousse"), "", " "), None);
     }
 }

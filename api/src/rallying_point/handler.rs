@@ -9,10 +9,15 @@ use crate::config::Config;
 use crate::error::{AppError, Result};
 use crate::rallying_point::generate::{self, SyncReport};
 use crate::rallying_point::model::{
-    AdminRallyingPoint, BboxQuery, GenerateQuery, RallyingPoint, RallyingPointInput, SearchQuery,
-    SnapQuery,
+    AdminCommune, AdminRallyingPoint, BboxQuery, GenerateQuery, RallyingPoint, RallyingPointInput,
+    SearchQuery, SnapQuery,
 };
-use crate::rallying_point::service;
+use crate::rallying_point::service::{self, View};
+
+const DEFAULT_COMMUNE_COUNT: i64 = 100;
+const MAX_COMMUNE_COUNT: i64 = 200;
+const DEFAULT_VIEW_POINT_COUNT: i64 = 500;
+const MAX_VIEW_POINT_COUNT: i64 = 1000;
 
 pub async fn search(
     Extension(db): Extension<PgPool>,
@@ -63,6 +68,34 @@ pub async fn admin_search(
     let search = q.search.unwrap_or_default();
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
     let results = service::admin_search(&db, search.trim(), q.lat, q.lng, limit).await?;
+    Ok(Json(results))
+}
+
+pub async fn admin_communes(
+    _admin: AdminUser,
+    Extension(db): Extension<PgPool>,
+    Query(q): Query<BboxQuery>,
+) -> Result<Json<Vec<AdminCommune>>> {
+    let limit = q
+        .limit
+        .unwrap_or(DEFAULT_COMMUNE_COUNT)
+        .clamp(1, MAX_COMMUNE_COUNT);
+    let view = View::between(q.lat, q.lng, q.lat2, q.lng2);
+    let results = service::find_admin_communes(&db, view, limit).await?;
+    Ok(Json(results))
+}
+
+pub async fn admin_bbox(
+    _admin: AdminUser,
+    Extension(db): Extension<PgPool>,
+    Query(q): Query<BboxQuery>,
+) -> Result<Json<Vec<AdminRallyingPoint>>> {
+    let limit = q
+        .limit
+        .unwrap_or(DEFAULT_VIEW_POINT_COUNT)
+        .clamp(1, MAX_VIEW_POINT_COUNT);
+    let view = View::between(q.lat, q.lng, q.lat2, q.lng2);
+    let results = service::find_admin_in_view(&db, view, limit).await?;
     Ok(Json(results))
 }
 
