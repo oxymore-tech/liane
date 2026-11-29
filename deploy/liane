@@ -5,7 +5,7 @@ DEPLOY_HOME=$(cd "$(dirname "$0")" && pwd)
 PROJECT=$(basename "$(dirname "${DEPLOY_HOME}")")
 
 function usage {
-  echo "Usage: liane (start|stop|status|logs [service]|backup)"
+  echo "Usage: liane (start|stop|status|logs [service]|backup|points)"
 }
 
 function check_project {
@@ -63,6 +63,10 @@ case "${1:-}" in
   backup)
     check_env
     backup
+    ;;
+  points)
+    check_env
+    compose exec -T api liane-api --generate-points
     ;;
   *)
     usage

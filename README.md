@@ -74,7 +74,9 @@ sont alors des lignes droites. Pour un OSRM local, copier les fichiers `occitani
 `OSRM_TUNNEL` et mettre `COMPOSE_PROFILES=osrm`.
 
 `liane seed` charge les points de ralliement de test (sept départements d'Occitanie). Pour la France entière
-(36 000 points, 2 secondes) : `POST /api/rallying_point/generate` avec un compte administrateur. La commande
+(36 000 points, quelques secondes) : `./liane points` en production, ou `POST /api/rallying_point/generate` avec un
+compte administrateur. L'import reprend les aires nationales, les mairies et les points propres à Liane
+(`api/resources/liane.csv`, gardés même proches d'un autre point). La commande
 peut être relancée : elle met à jour les points par leur clé d'origine sans changer leurs identifiants.
 Un administrateur ajoute ou modifie un point dans `/admin/point` (`POST /api/rallying_point`,
 `PUT /api/rallying_point/{id}`) : la régénération ne touche plus à ce point. La carte de cet écran suit la
@@ -158,6 +160,7 @@ cp production.env.example .env              # quatre valeurs obligatoires : doma
 ./liane status
 ./liane logs api
 ./liane backup                              # sauvegarde immédiate dans /data/liane-prod
+./liane points                              # importe ou met à jour les points de ralliement
 ./liane stop                                # arrête sans rien effacer
 ```
 

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tracing::info;
 
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::rallying_point::model::RallyingPointKind;
 use crate::rallying_point::service;
 
@@ -46,6 +46,19 @@ struct BnlcEntry {
     nbre_pl: Option<String>,
     #[allow(dead_code)]
     nbre_pmr: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CustomEntry {
+    id: String,
+    label: String,
+    kind: RallyingPointKind,
+    address: String,
+    zip_code: String,
+    city: String,
+    place_count: Option<i32>,
+    lat: f64,
+    lng: f64,
 }
 
 #[derive(Deserialize)]
@@ -92,7 +105,7 @@ fn load_zipcodes() -> Result<HashMap<String, String>> {
         .from_reader(data.as_bytes());
     let mut map = HashMap::new();
     for result in rdr.deserialize::<ZipCodeEntry>() {
-        let entry = result.map_err(crate::error::AppError::unexpected)?;
+        let entry = result.map_err(AppError::unexpected)?;
         map.entry(entry.insee).or_insert(entry.zipcode);
     }
     Ok(map)
@@ -185,42 +198,35 @@ fn load_mairies() -> Result<Vec<SourcePoint>> {
     Ok(points)
 }
 
-fn load_custom() -> Vec<SourcePoint> {
-    vec![
-        SourcePoint {
-            source_key: format!("{CUSTOM}:living-objects"),
-            label: "Living Objects".into(),
-            lat: 43.567936,
-            lng: 1.390924,
-            kind: RallyingPointKind::Parking,
-            address: "1 impasse Marcel Chalard".into(),
-            zip_code: "31000".into(),
-            city: "Toulouse".into(),
-            place_count: Some(10),
-        },
-        SourcePoint {
-            source_key: format!("{CUSTOM}:michel-labrousse"),
-            label: "Michel Labrousse".into(),
-            lat: 43.568356,
-            lng: 1.386925,
-            kind: RallyingPointKind::Parking,
-            address: "11 rue Michel Labrousse".into(),
-            zip_code: "31000".into(),
-            city: "Toulouse".into(),
-            place_count: None,
-        },
-        SourcePoint {
-            source_key: format!("{CUSTOM}:basso-compotes"),
-            label: "Basso com'pôtes".into(),
-            lat: 43.565190,
-            lng: 1.388705,
-            kind: RallyingPointKind::Supermarket,
-            address: "17 rue Paulin Talabot".into(),
-            zip_code: "31000".into(),
-            city: "Toulouse".into(),
-            place_count: None,
-        },
-    ]
+fn load_custom() -> Result<Vec<SourcePoint>> {
+    let data = include_str!("../../resources/liane.csv");
+    csv::Reader::from_reader(data.as_bytes())
+        .deserialize::<CustomEntry>()
+        .map(|entry| {
+            let e = entry.map_err(AppError::unexpected)?;
+            Ok(SourcePoint {
+                source_key: format!("{CUSTOM}:{}", e.id),
+                label: e.label,
+                lat: e.lat,
+                lng: e.lng,
+                kind: e.kind,
+                address: e.address,
+                zip_code: e.zip_code,
+                city: e.city,
+                place_count: e.place_count,
+            })
+        })
+        .collect()
+}
+
+/// Les aires nationales et les mairies, regroupées par voisinage, puis les points propres à Liane : placés
+/// à la main, ils sont tous gardés, même proches d'un autre point.
+fn all_points() -> Result<Vec<SourcePoint>> {
+    let mut imported = load_bnlc(&load_zipcodes()?)?;
+    imported.extend(load_mairies()?);
+    let mut points = cluster(imported);
+    points.extend(load_custom()?);
+    Ok(points)
 }
 
 /// Ne garde qu'un point par voisinage de 375 m : en partant de l'est, chaque point retenu écarte ses
@@ -288,17 +294,12 @@ pub async fn generate(db: &PgPool, test_only: bool) -> Result<SyncReport> {
                     .any(|code| p.zip_code.starts_with(code))
             })
             .collect();
-        (vec![TOWN_HALLS], town_halls)
+        (vec![TOWN_HALLS], cluster(town_halls))
     } else {
-        let zipcodes = load_zipcodes()?;
-        let mut all = load_bnlc(&zipcodes)?;
-        all.extend(load_mairies()?);
-        all.extend(load_custom());
-        (vec![BNLC, TOWN_HALLS, CUSTOM], all)
+        (vec![BNLC, TOWN_HALLS, CUSTOM], all_points()?)
     };
 
-    info!("clustering {} raw points...", points.len());
-    let report = sync(db, &sources, cluster(points)).await?;
+    let report = sync(db, &sources, points).await?;
     service::refresh_commune(db, None).await?;
     info!("rallying points generated: {report:?}");
     Ok(report)
@@ -529,11 +530,27 @@ mod tests {
 
         let mut all = load_bnlc(&load_zipcodes().unwrap()).unwrap();
         all.extend(town_halls);
-        all.extend(load_custom());
+        all.extend(load_custom().unwrap());
         let total = all.len();
         let distinct: std::collections::HashSet<&str> =
             all.iter().map(|p| p.source_key.as_str()).collect();
         assert_eq!(distinct.len(), total);
         assert!(all.iter().all(|p| p.source_key.len() <= 80));
+    }
+
+    #[test]
+    fn every_liane_point_is_kept_even_next_to_another_point() {
+        let custom = load_custom().unwrap();
+        assert_eq!(custom.len(), 64);
+        let town_hall = point("mairie:next-door", custom[0].lat, custom[0].lng);
+        assert_eq!(cluster(vec![town_hall, custom[0].clone()]).len(), 1);
+
+        let all = all_points().unwrap();
+        let kept = keys(&all);
+        assert!(
+            custom
+                .iter()
+                .all(|p| kept.binary_search(&p.source_key.as_str()).is_ok())
+        );
     }
 }

@@ -30,6 +30,9 @@ struct Args {
     /// Interroge GET /api/health de l'instance locale et sort avec 0 (saine) ou 1 : pour le HEALTHCHECK du conteneur.
     #[arg(long)]
     health: bool,
+    /// Importe ou met à jour les points de ralliement (aires nationales, mairies, points propres à Liane), puis sort.
+    #[arg(long)]
+    generate_points: bool,
 }
 
 #[tokio::main]
@@ -46,7 +49,12 @@ async fn main() {
 
     configure_logger(args.debug);
 
-    if let Err(err) = try_main().await {
+    let outcome = if args.generate_points {
+        generate_points().await
+    } else {
+        try_main().await
+    };
+    if let Err(err) = outcome {
         error!("{:?}", err);
         std::process::exit(1);
     }
@@ -75,6 +83,13 @@ fn configure_logger(debug: bool) {
             .compact()
             .init();
     }
+}
+
+async fn generate_points() -> Result<()> {
+    let settings = Settings::load().map_err(AppError::Unexpected)?;
+    let pool = init_db(&settings.database_url).await?;
+    api::rallying_point::generate::generate(&pool, false).await?;
+    Ok(())
 }
 
 async fn try_main() -> Result<()> {

@@ -1,0 +1,65 @@
+id,label,kind,address,zip_code,city,place_count,lat,lng
+48:10,Ecole,Parking,RD907,48400,Vébron,,44.240802,3.578419
+48:11,Aux 2 routes,CarpoolArea,La farre,48330,Saint-Étienne-Vallée-Française,,44.158657,3.840622
+48:12,La gravière,Parking,Rue de la Gravière,48210,Gorges du Tarn Causses,,44.365361,3.411545
+48:13,La Parade,CarpoolArea,La parade,48150,Hures-la-Parade,,44.245013,3.354871
+48:14,Aux 4 routes,CarpoolArea,croisement D63 et D986,48150,Hures-la-Parade,,44.22766,3.371317
+48:15,Hures,CarpoolArea,Hures,48150,Hures-la-Parade,,44.251924,3.426888
+48:2,CUMA Pendédis,Parking,Le Pendedis,48370,Saint-Michel-de-Dèze,,44.224814,3.875266
+48:3,Le Temple,Parking,Route de Finiels,48220,Pont de Montvert,,44.363809,3.74582
+48:4,Ecole Ispagnac,Parking,Chemin du Rejal,48320,Ispagnac,,44.37228,3.533542
+48:5,Fruitier des Cévennes,Parking,La Martinerie,48370,Saint-Germain-de-Calberte,,44.219531,3.809409
+48:6,Sauveterre,CarpoolArea,"Sauveterre, Sainte-Enimie",48210,Gorges du Tarn Causses,,44.408921,3.44059
+48:7,L'Espinas,CarpoolArea,34 D35,48160,Ventalon en Cévennes,,44.310423,3.880167
+48:8,Plan de la Fougasse,CarpoolArea,Saint-Frézal-de-Ventalon,48240,Ventalon en Cévennes,,44.301304,3.878612
+48:9,Col de Banette,CarpoolArea,Col de Banette,48160,Vialas,,44.311992,3.899747
+48:blajoux_01,Blajoux Hotel Saint-Pierre,Parking,lieu-dit Blajoux,48320,Blajoux,10,44.337133,3.483362
+48:mende_01,Parking Lamole,Parking,27 Av. du Marechal Foch,48000,Mende,70,44.517771,3.493288
+48:mende_02,POLEN,Parking,Rue Albert Einstein,48000,Mende,10,44.528215,3.467
+48:quezac_parking,Usine de Quézac,Parking,Chem. des Cayres,48320,Ispagnac,40,44.376964,3.523248
+67619b4a00753efe3454a571,Ancienne Gare Florac,Parking,Place de l'Ancienne Gare,48400,Florac Trois Rivières,150,44.326645,3.596265
+67a4c8b3cc41dce6b4732dcb,Parking école collège,Parking,Rue Marthe Boissier,48400,Florac Trois Rivières,20,44.321203,3.598085
+67a4c9a5cc41dce6b4732dcc,Parking de la Vernède - lycée Chaptal,Parking,Parking de la Vernède,48000,Mende,,44.519852,3.506658
+67a4e347cc41dce6b4732dd0,Lycée Notre Dame,Parking,Avenue du Maréchal de Lattre de Tassigny,48000,Mende,,44.52089,3.510793
+67a4e956cc41dce6b4732dd7,Place François Mitterrand,Parking,Place François Mitterand,48400,Florac Trois Rivières,50,44.323074,3.592944
+67abd7624d0ddfaf1f10d6e4,Col de jalcreste,Parking,Col de Jalcreste,48240,Saint-Privat-de-Vallongue,5,44.280516,3.788901
+67abd8094d0ddfaf1f10d6e5,Espace Stevenson Cassagnas,Parking,Ancienne gare de cassagnas,48400,Cassagnas,5,44.271366,3.731224
+67b5d2144d0ddfaf1f10d700,Parking ozen,Parking,Route de mende,48000,Badaroux,,44.535778,3.546372
+67bc322794362ac5991c2e6f,Cité administrative Mende,AutoStop,Rue des Cités,48000,Mende,,44.518526,3.496061
+67bc704494362ac5991c2e72,St-Julien-d'Arpaon,Parking,"D 20, Balazuègnes",48400,Saint-Julien-d'Arpaon,3,44.300956,3.663695
+67bc714c94362ac5991c2e73,Quézac,Parking,Rue de la Source Minérale,48320,Gorges du Tarn Causses,10,44.373085,3.523591
+67bc71c694362ac5991c2e74,Pont de Quézac,Parking,Chemin du Beldou,48320,Ispagnac,10,44.37334,3.526817
+67bc758f94362ac5991c2e77,Aire de covoiturage Balsièges,CarpoolArea,Route des Gorges du Tarn,48000,Balsièges,,44.479567,3.454348
+67bc775094362ac5991c2e79,Foirail Mende,Parking,Chemin de Saint-Ilpide,48000,Mende,50,44.516034,3.498926
+67bc77b494362ac5991c2e7a,Gare routière Mende,Parking,5 Allée des Soupirs,48000,Mende,50,44.521243,3.502678
+67bc77d294362ac5991c2e7b,Gare SNCF Mende,Parking,Avenue de la Gare,48000,Mende,50,44.521947,3.501572
+67bc786594362ac5991c2e7c,Hôpital de Mende,Parking,Impasse Monseigneur Louis Dalle,48000,Mende,,44.522994,3.491232
+67bc78aa94362ac5991c2e7d,Lycée Peytavin,Parking,"Avenue du 11 Novembre, La Tour",48000,Mende,,44.525106,3.480105
+67bf127c94362ac5991c2e95,Maison du temps libre vialas,Parking,"Route de la Planche, Les Cours",48220,Vialas,5,44.333518,3.897824
+67bf14bb94362ac5991c2e98,Mairie St Michel de Dèze,Parking,"N 106, Le Martinet",48160,Saint-Michel-de-Dèze,,44.249892,3.89623
+67bf17db94362ac5991c2e99,La devèze,Parking,"C 7, La Devèze",48160,Le Collet-de-Dèze,5,44.250679,3.952815
+67c5cc2b4e252f9db56293b5,École publique de Badaroux,AutoStop,Rue Jules Ferry,48000,Badaroux,,44.533874,3.544595
+67c5dd8d4e252f9db56293b6,Centre Villefort,Parking,Place du Bosquet,48800,Villefort,,44.440034,3.931969
+67cde4bb4e252f9db56293d2,Place Boyer,Parking,Place Boyer,48400,Florac Trois Rivières,,44.325467,3.592788
+67e3ca7e4a2834ac2237a0e3,Finiels,Parking,"Route du Mont Lozère, Finiels",48220,Pont de Montvert - Sud Mont Lozère,2,44.404133,3.744301
+CHUnimes,CHU Nîmes,Parking,rue du professeur Robert Debré,30000,Nîmes,50,43.824013,4.321109
+StHilaireRN106,St Hilaire RN106,Parking,croisement RN106,48160,St Hilaire de Lavit,1,44.265832,3.870278
+SthilaireRD29,St Hilaire RD29,AbandonedRoad,croisement avec RD29,48160,St Hilaire de Lavit,1,44.268484,3.831804
+Sthilairemairie,Saint Hilaire Mairie,Parking,mairie village,48160,St Hilaire de Lavit,4,44.253761,3.863392
+alesclinique,Alès clinique Bonnefon,Parking,clinique Bonnefon,30100,Alès,5,44.122052,4.086671
+basso-compotes,Basso com'pôtes,Supermarket,17 rue Paulin Talabot,31000,Toulouse,,43.56519,1.388705
+coldelabaraque,Col de la Baraque,Parking,col de la Baraque,30110,Branoux les Taillades,1,44.211891,3.969177
+croixdeberthel,Croix de Berthel,Parking,col croix de Berthel,48220,Pont de Montvert,2,44.326626,3.816433
+garenimescentre,Gare Nîmes centre,Parking,bd Sergent Triaire,30000,Nîmes,50,43.832239,4.366336
+grandcombegare,La Grand Combe Gare,Parking,Gare ferroviaire,30110,La Grand Combe,3,44.210001,4.032852
+living-objects,Living Objects,Parking,1 impasse Marcel Chalard,31000,Toulouse,10,43.567936,1.390924
+lozere:1,Hôtel Saint-Pierre,Parking,lieu-dit Blajoux,48320,Blajoux,10,44.337151,3.483347
+michel-labrousse,Michel Labrousse,Parking,11 rue Michel Labrousse,31000,Toulouse,,43.568356,1.386925
+nimesgaretgv,Gare TGV Nîmes Pont du Gard,Parking,Manduel,30129,Manduel,50,43.816856,4.506984
+parkingcocures,Parking Cocurès,Parking,Route du Pont de Montvert,48400,Bédouès-Cocurès,20,44.348182,3.620925
+parkinggardonales,Parking Gardon Alès,Parking,avenue carnot,30100,Alès,50,44.12111,4.081845
+pontdesombres,Pont des Ombres,AbandonedRoad,pont des Ombres,48160,Saint Martin de Boubaux,1,44.208941,3.907803
+sortiebedoues,Chemin la Baume Bédouès,AutoStop,croisement chemin de la Baume,48400,Bédouès Cocurès,3,44.343288,3.602044
+stlaurenttreves,St Laurent de Trèves,Parking,parking,48400,Cans et Cévennes,15,44.270433,3.604254
+stromantousque,St Roman de Tousque,Parking,D109,48110,Moissac Vallée Française,5,44.147951,3.772105
+vialashaut,Vialas rue Haute,Parking,rue Haute,48220,Vialas,5,44.334748,3.895743
