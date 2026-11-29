@@ -152,10 +152,17 @@ décrit la base, l'API, Martin, le site, et en option OSRM et une sauvegarde quo
 `deploy/production.env.example` documente ses variables.
 
 ```bash
-cd deploy
+cd ~/liane-prod/deploy                      # le dossier du dépôt donne le projet : liane-prod ou liane-dev
 cp production.env.example .env              # quatre valeurs obligatoires : domaine, mot de passe, secret, clé SMS
-docker compose -f production.yml --env-file .env up -d --build
+./liane start                               # construit et démarre, attend que tout réponde
+./liane status
+./liane logs api
+./liane backup                              # sauvegarde immédiate dans /data/liane-prod
+./liane stop                                # arrête sans rien effacer
 ```
+
+Le script refuse de démarrer sans `.env`, sans les données OSRM, ou depuis un dossier qui ne s'appelle ni
+`liane-prod` ni `liane-dev`.
 
 - Aucun port n'est publié sur l'hôte ; la base n'est joignable que des autres services.
 - Traefik (réseau `gateway`, résolveur de certificats `gjinico`) envoie `/api` à l'API, `/tiles` à Martin, le reste au site.
@@ -166,14 +173,13 @@ docker compose -f production.yml --env-file .env up -d --build
 - OSRM trace les lianes par la route à partir des données de `/data/osrm` (`occitanie.osrm*`), à déposer avant le
   premier démarrage.
 - Les notifications s'activent dès que les deux clés VAPID sont dans `.env`.
-- Un projet Docker par environnement : `liane-prod` par défaut, `liane-dev` avec `-p liane-dev`. Chacun a son dossier,
-  son `.env` et son domaine. Jamais `liane` : c'est le projet de l'ancienne pile.
+- Un projet Docker par environnement, `liane-prod` ou `liane-dev`, que le script déduit du nom du dossier. Chacun
+  a son `.env` et son domaine.
 - Une sauvegarde par jour est écrite dans `/data/liane-prod` (ou `/data/liane-dev`), gardée 14 jours. Elle est sur le
   même serveur : prévoir une copie ailleurs.
 
 ## Ancienne version
 
-`back/`, `app/`, `common/`, le `Dockerfile` de la racine, `deploy/liane.yml`, `dev.yml`, `e2e.yml`, `test.yml`,
-`website.yml`, `osm.yml`, `deploy/liane`, `deploy/utils.sh` et les workflows `ios.yml` et `android.yml` servent l'ancienne pile
+`back/`, `app/`, `common/`, le `Dockerfile` de la racine et les workflows `ios.yml` et `android.yml` servent l'ancienne pile
 (.NET, MongoDB, React Native). La réécriture n'en dépend pas. Ils sont conservés tant que leur retrait n'est pas
 décidé.

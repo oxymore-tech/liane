@@ -8,6 +8,7 @@ on:
       - cli/**
       - web/**
       - deploy/production.yml
+      - deploy/liane
       - deploy/martin/**
       - .github/workflows/deploy.yml
   push:
@@ -125,6 +126,4 @@ jobs:
             test -d ~/${{ env.project }} || git clone -b "${{ env.branch }}" git@github.com:oxymore-tech/liane.git ~/${{ env.project }}
             cd ~/${{ env.project }}
             git pull --ff-only
-            cd deploy
-            test -f .env || { echo "deploy/.env est absent : le créer à partir de production.env.example" >&2; exit 1; }
-            docker compose -p "${{ env.project }}" -f production.yml --env-file .env up -d --build --wait
+            ./deploy/liane start

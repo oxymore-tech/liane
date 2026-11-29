@@ -1,36 +1,71 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-LIANE_HOME=$(cd "$(dirname "$0")/.." || exit;pwd)
+DEPLOY_HOME=$(cd "$(dirname "$0")" && pwd)
+PROJECT=$(basename "$(dirname "${DEPLOY_HOME}")")
 
-source "${LIANE_HOME}/deploy/utils.sh"
+function usage {
+  echo "Usage: liane (start|stop|status|logs [service]|backup)"
+}
 
-case "$1" in
- init_osrm)
-   source_env
-   init_osrm
-  ;;
- dump)
-   source_env
-   dump
-  ;;
- dump_pg)
-   source_env
-   dump_pg
-  ;;
- start)
-   source_env
-   start
-  ;;
- stop)
-   source_env
-   stop
-  ;;
- test)
-   run_it_tests
-   run_e2e_tests
-  ;;
- *)
-  echo "Usage: liane (init_osrm|dump|dump_pg|start|stop|test)"
-  ;;
+function check_project {
+  if [[ ! "${PROJECT}" =~ ^liane-(prod|dev)$ ]]; then
+    echo "Le dossier du dépôt doit s'appeler liane-prod ou liane-dev, pas ${PROJECT}" >&2
+    exit 1
+  fi
+}
+
+function check_env {
+  if [[ ! -f "${DEPLOY_HOME}/.env" ]]; then
+    echo "${DEPLOY_HOME}/.env est absent : le créer à partir de production.env.example" >&2
+    exit 1
+  fi
+}
+
+function check_osrm_data {
+  if [[ ! -f /data/osrm/occitanie.osrm.mldgr ]]; then
+    echo "Les données OSRM sont absentes de /data/osrm (occitanie.osrm*)" >&2
+    exit 1
+  fi
+}
+
+function compose {
+  docker compose -p "${PROJECT}" -f "${DEPLOY_HOME}/production.yml" --env-file "${DEPLOY_HOME}/.env" "${@}"
+}
+
+function backup {
+  local file
+  file="/backup/liane-$(date +%F-%H%M).sql.gz"
+  compose exec -T backup bash -c "set -o pipefail; pg_dump -h liane-postgres -U liane -d liane --clean --if-exists | gzip > ${file}"
+  echo "Sauvegarde écrite : /data/${PROJECT}/$(basename "${file}")"
+}
+
+check_project
+
+case "${1:-}" in
+  start)
+    check_env
+    check_osrm_data
+    compose up -d --build --wait
+    ;;
+  stop)
+    check_env
+    compose down
+    ;;
+  status)
+    check_env
+    compose ps
+    ;;
+  logs)
+    check_env
+    compose logs --tail 100 -f "${@:2}"
+    ;;
+  backup)
+    check_env
+    backup
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
 esac
