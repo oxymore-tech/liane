@@ -38,7 +38,14 @@ const ADMIN_SELECT: &str = r#"
                 WHERE s.rallying_point_id = rp.id
             ),
             '{}'
-        ) AS lianes
+        ) AS lianes,
+        (
+            SELECT COUNT(DISTINCT s.liane_id)
+            FROM liane_stop s
+            INNER JOIN liane l ON l.id = s.liane_id
+            WHERE s.rallying_point_id = rp.id
+              AND l.is_active
+        )::int AS active_liane_count
     FROM rallying_point rp
 "#;
 

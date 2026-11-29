@@ -754,3 +754,38 @@ async fn regeneration_does_not_adopt_a_hand_made_point() {
         .await;
     assert_eq!(read["is_active"], true);
 }
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_point_tells_how_many_active_lianes_stop_there() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(3).await;
+    let (a, b, free) = (&points[0], &points[1], &points[2]);
+    let name = unique_name("Comptée");
+    let liane = app.create_liane(&admin, &name, &[a, b]).await;
+    let active_liane_count = async |point: &Point| {
+        let (_, read) = app
+            .get(&format!("/rallying_point/{}", point.id), Some(&admin))
+            .await;
+        read["active_liane_count"].clone()
+    };
+
+    assert_eq!(active_liane_count(a).await, 1);
+    assert_eq!(active_liane_count(free).await, 0);
+    assert!(tile_shows(&app, a, "liane_count").await);
+
+    let (status, _) = app
+        .put(
+            &format!("/liane/{}", liane["id"].as_str().unwrap()),
+            Some(&admin),
+            json!({ "name": name, "stop_ids": [a.id, b.id], "is_active": false }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(active_liane_count(a).await, 0);
+    let (_, read) = app
+        .get(&format!("/rallying_point/{}", a.id), Some(&admin))
+        .await;
+    assert_eq!(read["lianes"], json!([name]));
+}
