@@ -13,6 +13,7 @@ import {
   lianeCountLabel,
   originLabel,
 } from "@/components/rallying-point/labels";
+import { PointsLegend } from "@/components/rallying-point/points-legend";
 import {
   buttonClass,
   Card,
@@ -59,6 +60,7 @@ export default function AdminPointsPage() {
           onSelect={(id) => router.push(`/admin/point/${id}`)}
         />
       </div>
+      <PointsLegend />
       {isError && <Notice>La recherche n'a pas fonctionné.</Notice>}
       {points?.length === 0 && <Card>Aucun point trouvé.</Card>}
       {points?.map((point) => (

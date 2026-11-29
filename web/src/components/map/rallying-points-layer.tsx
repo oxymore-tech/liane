@@ -1,12 +1,34 @@
 "use client";
 
 import { Layer, Source } from "react-map-gl/maplibre";
-import { MAP_FONT, mapColors, POINT_TEXT_FIELD, tilesUrl } from "./map-style";
+import {
+  FREE_POINT_FILTER,
+  MAP_FONT,
+  mapColors,
+  POINT_TEXT_FIELD,
+  pointColors,
+  pointRadius,
+  STOP_FILTER,
+  tilesUrl,
+} from "./map-style";
 
 export const RALLYING_POINTS_LAYER_ID = "rallying-points-circle";
 
+const FREE_LABEL_MIN_ZOOM = 12;
+
+const labelLayout = {
+  "text-field": POINT_TEXT_FIELD,
+  "text-font": MAP_FONT,
+  "text-size": 11,
+  "text-offset": [0, 0.9] as [number, number],
+  "text-anchor": "top" as const,
+  "text-max-width": 8,
+};
+
+/** Les points de ralliement actifs : les arrêts de liane ressortent, leur nom s'affiche en premier. */
 export function RallyingPointsLayer() {
   const colors = mapColors();
+  const halo = { "text-halo-color": colors.white, "text-halo-width": 1.5 };
   return (
     <Source
       id="rallying_points"
@@ -20,31 +42,39 @@ export function RallyingPointsLayer() {
         type="circle"
         source-layer="rallying_point_display"
         minzoom={8}
+        layout={{
+          "circle-sort-key": ["coalesce", ["get", "liane_count"], 0],
+        }}
         paint={{
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3, 14, 8],
-          "circle-color": colors.white,
-          "circle-stroke-width": 1.5,
-          "circle-stroke-color": colors.gris,
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            8,
+            pointRadius(0.5),
+            14,
+            pointRadius(),
+          ],
+          ...pointColors(),
         }}
       />
       <Layer
-        id="rallying-points-label"
+        id="rallying-points-label-free"
+        type="symbol"
+        source-layer="rallying_point_display"
+        minzoom={FREE_LABEL_MIN_ZOOM}
+        filter={FREE_POINT_FILTER}
+        layout={labelLayout}
+        paint={{ "text-color": colors.gris, ...halo }}
+      />
+      <Layer
+        id="rallying-points-label-stop"
         type="symbol"
         source-layer="rallying_point_display"
         minzoom={9}
-        layout={{
-          "text-field": POINT_TEXT_FIELD,
-          "text-font": MAP_FONT,
-          "text-size": 11,
-          "text-offset": [0, 0.9],
-          "text-anchor": "top",
-          "text-max-width": 8,
-        }}
-        paint={{
-          "text-color": colors.gris,
-          "text-halo-color": colors.white,
-          "text-halo-width": 1.2,
-        }}
+        filter={STOP_FILTER}
+        layout={labelLayout}
+        paint={{ "text-color": colors.encre, ...halo }}
       />
     </Source>
   );

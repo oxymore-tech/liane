@@ -26,7 +26,7 @@ export default function PointPicker({
   onChange: (position: Place) => void;
 }) {
   const mapRef = useRef<MapRef>(null);
-  const style = useMemo(mapStyle, []);
+  const style = useMemo(() => mapStyle("Detailed"), []);
 
   useEffect(() => {
     if (!center) return;

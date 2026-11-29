@@ -29,6 +29,7 @@ export type AdminRallyingPoint = RallyingPoint & {
   source: string | null;
   edited_at: string | null;
   lianes: string[];
+  active_liane_count: number;
 };
 
 export type RallyingPointInput = Omit<RallyingPoint, "id">;

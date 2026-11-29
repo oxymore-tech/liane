@@ -30,7 +30,9 @@ export const POINT_TEXT_FIELD: ExpressionSpecification = [
 type MapColors = {
   liane: string;
   pousse: string;
+  pale: string;
   pierre: string;
+  bordure: string;
   encre: string;
   gris: string;
   white: string;
@@ -47,7 +49,9 @@ export function mapColors(): MapColors {
     colors = {
       liane: color("liane"),
       pousse: color("pousse"),
+      pale: color("pale"),
       pierre: color("pierre"),
+      bordure: color("bordure"),
       encre: color("encre"),
       gris: color("gris"),
       white: color("white"),
@@ -62,10 +66,23 @@ export const DEFAULT_VIEW = { longitude: 3.5, latitude: 44.5, zoom: 8 };
 export const tilesUrl = (source: string) =>
   `${window.location.origin}${TILES_PATH}/${source}/{z}/{x}/{y}`;
 
-/** Sans clé MapTiler, un fond neutre avec des polices servies par l'application. */
-export function mapStyle(): string | StyleSpecification {
+export type MapVariant = "Sober" | "Detailed";
+
+const BASEMAPS: Record<MapVariant, string> = {
+  Sober: "dataviz-light",
+  Detailed: "streets-v2",
+};
+
+/**
+ * Le fond sobre laisse ressortir les lianes ; le fond détaillé (routes, rues, bâtiments) sert à se
+ * repérer pour chercher ou placer un point. Sans clé MapTiler, un fond neutre avec des polices
+ * servies par l'application.
+ */
+export function mapStyle(
+  variant: MapVariant = "Sober",
+): string | StyleSpecification {
   if (HAS_BASEMAP) {
-    return `https://api.maptiler.com/maps/dataviz-light/style.json?key=${MAPTILER_KEY}`;
+    return `https://api.maptiler.com/maps/${BASEMAPS[variant]}/style.json?key=${MAPTILER_KEY}`;
   }
   return {
     version: 8,
@@ -91,4 +108,54 @@ export function boundsOf(
     [Math.min(...lngs), Math.min(...lats)],
     [Math.max(...lngs), Math.max(...lats)],
   ];
+}
+
+const IS_STOP: ExpressionSpecification = [
+  ">",
+  ["coalesce", ["get", "liane_count"], 0],
+  0,
+];
+const IS_INACTIVE: ExpressionSpecification = [
+  "!",
+  ["coalesce", ["get", "is_active"], true],
+];
+
+export const STOP_FILTER = IS_STOP;
+export const FREE_POINT_FILTER: ExpressionSpecification = ["!", IS_STOP];
+
+const POINT_RADII = { stop: 9, free: 6, inactive: 5 };
+
+/** Rayon d'un point selon son importance : arrêt d'une liane, point libre, point désactivé. */
+export const pointRadius = (scale = 1): ExpressionSpecification => [
+  "case",
+  IS_INACTIVE,
+  POINT_RADII.inactive * scale,
+  IS_STOP,
+  POINT_RADII.stop * scale,
+  POINT_RADII.free * scale,
+];
+
+/**
+ * Un arrêt de liane est gros et vert, un point libre petit et gris, un point désactivé plus pâle.
+ * Le contour blanc détache le point d'un fond de carte coloré.
+ */
+export function pointColors() {
+  const colors = mapColors();
+  return {
+    "circle-color": [
+      "case",
+      IS_INACTIVE,
+      colors.bordure,
+      IS_STOP,
+      colors.liane,
+      colors.gris,
+    ] as ExpressionSpecification,
+    "circle-stroke-width": ["case", IS_STOP, 2, 1.5] as ExpressionSpecification,
+    "circle-stroke-color": [
+      "case",
+      IS_INACTIVE,
+      colors.gris,
+      colors.white,
+    ] as ExpressionSpecification,
+  };
 }
