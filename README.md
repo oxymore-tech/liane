@@ -163,7 +163,8 @@ docker compose -f production.yml --env-file .env up -d --build
   dont dépend la limite de débit. Le serveur Next, lui, relaie l'en-tête `X-Forwarded-For` sans le compléter.
 - `GET /api/health` répond 200 quand la base est joignable et les migrations appliquées, 503 sinon, et indique
   si OSRM répond. Les images ont un contrôle de santé intégré.
-- Le tracé par la route est facultatif : `COMPOSE_PROFILES=osrm` dans `.env`, données dans `/data/osrm`.
+- OSRM trace les lianes par la route à partir des données de `/data/osrm` (`occitanie.osrm*`), à déposer avant le
+  premier démarrage.
 - Les notifications s'activent dès que les deux clés VAPID sont dans `.env`.
 - Un projet Docker par environnement : `liane-prod` par défaut, `liane-dev` avec `-p liane-dev`. Chacun a son dossier,
   son `.env` et son domaine. Jamais `liane` : c'est le projet de l'ancienne pile.

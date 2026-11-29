@@ -1,4 +1,4 @@
-# Liane en production : base PostgreSQL/PostGIS, API, tuiles Martin, site, sauvegarde quotidienne.
+# Liane en production : base PostgreSQL/PostGIS, API, tuiles Martin, site, OSRM, sauvegarde quotidienne.
 #
 #   cp production.env.example .env      # puis remplir
 #   docker compose -f production.yml --env-file .env up -d --build
@@ -46,7 +46,7 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: https://${DOMAIN}
-      # Sans le service osrm, les tracés sont des lignes droites.
+      # Si OSRM ne répond pas, le tracé est la ligne droite entre les arrêts.
       OSRM_URL: http://liane-osrm:5000
       COST_SHARE_CENTS_PER_KM: ${COST_SHARE_CENTS_PER_KM:-}
       TRUSTED_PROXY_COUNT: 1
@@ -155,11 +155,9 @@ services:
     networks: [internal]
     restart: unless-stopped
 
-  # Facultatif (COMPOSE_PROFILES=osrm dans .env) : tracé des lianes par la route. Les données de
-  # /data/osrm sont préparées à part avec osrm-extract, osrm-partition et osrm-customize ; compter
-  # environ 2 Go de mémoire pour l'Occitanie.
+  # Tracé des lianes par la route. Les données de /data/osrm (Occitanie, environ 1 Go de mémoire) sont
+  # préparées à part avec osrm-extract, osrm-partition et osrm-customize.
   osrm:
-    profiles: [osrm]
     image: ghcr.io/project-osrm/osrm-backend:v6.0.0
     command: ["osrm-routed", "--algorithm", "mld", "/data/occitanie.osrm"]
     volumes:
