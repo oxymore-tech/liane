@@ -1,5 +1,6 @@
 "use client";
 
+import type { ExpressionSpecification } from "maplibre-gl";
 import { Layer, Source } from "react-map-gl/maplibre";
 import {
   FREE_POINT_FILTER,
@@ -17,6 +18,11 @@ export const RALLYING_POINTS_LAYER_ID = "rallying-points-circle";
 const FREE_LABEL_MIN_ZOOM = 12;
 
 const labelLayout = {
+  "symbol-sort-key": [
+    "-",
+    0,
+    ["coalesce", ["get", "city_population"], 0],
+  ] as ExpressionSpecification,
   "text-field": POINT_TEXT_FIELD,
   "text-font": MAP_FONT,
   "text-size": 11,
@@ -25,7 +31,10 @@ const labelLayout = {
   "text-max-width": 8,
 };
 
-/** Les points de ralliement actifs : les arrêts de liane ressortent, leur nom s'affiche en premier. */
+/**
+ * Les points de ralliement actifs : les arrêts de liane ressortent, leur nom s'affiche en premier,
+ * puis celui des points des communes les plus peuplées.
+ */
 export function RallyingPointsLayer() {
   const colors = mapColors();
   const halo = { "text-halo-color": colors.white, "text-halo-width": 1.5 };

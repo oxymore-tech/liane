@@ -24,12 +24,14 @@ export type RallyingPoint = {
 /**
  * Un point vu par l'administration. `source` : origine du point, absente s'il a été créé à la main.
  * `edited_at` : dernière création ou modification à la main. `lianes` : noms des lianes qui s'y arrêtent.
+ * `city_population` : population de sa commune, absente si la commune est inconnue.
  */
 export type AdminRallyingPoint = RallyingPoint & {
   source: string | null;
   edited_at: string | null;
   lianes: string[];
   active_liane_count: number;
+  city_population: number | null;
 };
 
 export type RallyingPointInput = Omit<RallyingPoint, "id">;
