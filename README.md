@@ -153,20 +153,22 @@ décrit la base, l'API, Martin, le site, et en option OSRM et une sauvegarde quo
 
 ```bash
 cd deploy
-cp production.env.example .env              # remplir : domaine, mot de passe de la base, secret, clé SMS
+cp production.env.example .env              # quatre valeurs obligatoires : domaine, mot de passe, secret, clé SMS
 docker compose -f production.yml --env-file .env up -d --build
 ```
 
 - Aucun port n'est publié sur l'hôte ; la base n'est joignable que des autres services.
-- Traefik (réseau externe `TRAEFIK_NETWORK`) envoie `/api` à l'API, `/tiles` à Martin, le reste au site.
+- Traefik (réseau `gateway`, résolveur de certificats `gjinico`) envoie `/api` à l'API, `/tiles` à Martin, le reste au site.
   L'API doit être atteinte directement par le reverse proxy : c'est lui qui lui donne l'adresse du client,
   dont dépend la limite de débit. Le serveur Next, lui, relaie l'en-tête `X-Forwarded-For` sans le compléter.
 - `GET /api/health` répond 200 quand la base est joignable et les migrations appliquées, 503 sinon, et indique
   si OSRM répond. Les images ont un contrôle de santé intégré.
-- Les services facultatifs se choisissent dans `.env` : `COMPOSE_PROFILES=osrm,backup`.
+- Le tracé par la route est facultatif : `COMPOSE_PROFILES=osrm` dans `.env`, données dans `/data/osrm`.
+- Les notifications s'activent dès que les deux clés VAPID sont dans `.env`.
 - Un projet Docker par environnement : `liane-prod` par défaut, `liane-dev` avec `-p liane-dev`. Chacun a son dossier,
   son `.env` et son domaine. Jamais `liane` : c'est le projet de l'ancienne pile.
-- La sauvegarde du profil `backup` écrit sur le même serveur : prévoir une copie ailleurs.
+- Une sauvegarde par jour est écrite dans `/data/liane-prod` (ou `/data/liane-dev`), gardée 14 jours. Elle est sur le
+  même serveur : prévoir une copie ailleurs.
 
 ## Ancienne version
 
