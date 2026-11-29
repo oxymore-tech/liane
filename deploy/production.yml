@@ -15,12 +15,10 @@
 # Les services se joignent par des noms propres à Liane (liane-postgres, liane-api, liane-martin, liane-osrm) :
 # sur le réseau partagé avec Traefik, un autre projet peut avoir un service nommé « postgres » ou « api ».
 
-# Le projet ne s'appelle pas « liane » : c'est le nom de l'ancienne pile, dont les conteneurs seraient remplacés.
+# Un projet par environnement, choisi par -p : liane-prod (main, par défaut) ou liane-dev (develop). Les routeurs
+# Traefik et les images portent le nom du projet, pour que les deux cohabitent sur un même serveur.
+# Jamais « liane » : c'est le nom de l'ancienne pile.
 name: liane-prod
-
-x-traefik-router: &traefik
-  traefik.enable: "true"
-  traefik.docker.network: ${TRAEFIK_NETWORK:-traefik}
 
 services:
 
@@ -43,7 +41,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: ${API_IMAGE:-liane-api:latest}
+    image: ${API_IMAGE:-${COMPOSE_PROJECT_NAME}-api:latest}
     build: ../api
     environment:
       # Le mot de passe figure dans une URL : lettres et chiffres seulement, ou encodé (%xx).
@@ -65,11 +63,12 @@ services:
       postgres:
         condition: service_healthy
     labels:
-      <<: *traefik
-      traefik.http.routers.liane-api.rule: Host(`${DOMAIN:?DOMAIN est obligatoire}`) && PathPrefix(`/api`)
-      traefik.http.routers.liane-api.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
-      traefik.http.routers.liane-api.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-letsencrypt}
-      traefik.http.services.liane-api.loadbalancer.server.port: "5000"
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-api.rule=Host(`${DOMAIN:?DOMAIN est obligatoire}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-api.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-api.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}-api.loadbalancer.server.port=5000"
     networks:
       internal:
         aliases: [liane-api]
@@ -90,13 +89,14 @@ services:
       api:
         condition: service_healthy   # l'API crée les fonctions de tuiles (migrations) avant que Martin ne les lise
     labels:
-      <<: *traefik
-      traefik.http.routers.liane-tiles.rule: Host(`${DOMAIN}`) && PathPrefix(`/tiles`)
-      traefik.http.routers.liane-tiles.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
-      traefik.http.routers.liane-tiles.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-letsencrypt}
-      traefik.http.routers.liane-tiles.middlewares: liane-tiles-strip
-      traefik.http.middlewares.liane-tiles-strip.stripprefix.prefixes: /tiles
-      traefik.http.services.liane-tiles.loadbalancer.server.port: "3000"
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-tiles.rule=Host(`${DOMAIN}`) && PathPrefix(`/tiles`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-tiles.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-tiles.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-tiles.middlewares=${COMPOSE_PROJECT_NAME}-tiles-strip"
+      - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME}-tiles-strip.stripprefix.prefixes=/tiles"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}-tiles.loadbalancer.server.port=3000"
     networks:
       internal:
         aliases: [liane-martin]
@@ -104,7 +104,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: ${WEB_IMAGE:-liane-web:latest}
+    image: ${WEB_IMAGE:-${COMPOSE_PROJECT_NAME}-web:latest}
     build:
       context: ../web
       args:
@@ -114,11 +114,12 @@ services:
     depends_on:
       - api
     labels:
-      <<: *traefik
-      traefik.http.routers.liane-web.rule: Host(`${DOMAIN}`)
-      traefik.http.routers.liane-web.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
-      traefik.http.routers.liane-web.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-letsencrypt}
-      traefik.http.services.liane-web.loadbalancer.server.port: "3000"
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-web.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-web.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-web.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}-web.loadbalancer.server.port=3000"
     networks: [internal, proxy]
     restart: unless-stopped
 

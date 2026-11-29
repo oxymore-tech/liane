@@ -139,11 +139,13 @@ UPDATE "user" SET is_admin = true WHERE phone = '+33612345678';
 
 ## Mise en production
 
-Un push sur `main` qui touche `api/`, `web/` ou `deploy/production.yml` lance le workflow `Deploy` : il joue les tests
-(serveur avec base, format, clippy, site), publie leur rapport, puis, s'ils sont verts, met à jour `~/liane-prod` sur le
-serveur et relance les services. Les mêmes tests tournent sur chaque pull request, sans déploiement. Le fichier `deploy/.env` reste sur le serveur, hors du
-dépôt ; sans lui le workflow s'arrête. `deploy/production.yml` décrit la base, l'API, Martin, le site, et en
-option OSRM et une sauvegarde quotidienne ; `deploy/production.env.example` documente ses variables.
+Un push sur `main` (projet `liane-prod`) ou sur `develop` (projet `liane-dev`) qui touche `api/`, `web/` ou
+`deploy/production.yml` lance le workflow `Deploy` : il joue les tests (serveur avec base, format, clippy,
+site), publie leur rapport, puis, s'ils sont verts, met à jour le dossier `~/liane-prod` ou `~/liane-dev` du
+serveur et relance les services. Les mêmes tests tournent sur chaque pull request, sans déploiement. Le fichier
+`deploy/.env` reste sur le serveur, hors du dépôt ; sans lui le workflow s'arrête. `deploy/production.yml`
+décrit la base, l'API, Martin, le site, et en option OSRM et une sauvegarde quotidienne ;
+`deploy/production.env.example` documente ses variables.
 
 ```bash
 cd deploy
@@ -158,7 +160,8 @@ docker compose -f production.yml --env-file .env up -d --build
 - `GET /api/health` répond 200 quand la base est joignable et les migrations appliquées, 503 sinon, et indique
   si OSRM répond. Les images ont un contrôle de santé intégré.
 - Les services facultatifs se choisissent dans `.env` : `COMPOSE_PROFILES=osrm,backup`.
-- Le projet Docker s'appelle `liane-prod` : `liane` est celui de l'ancienne pile, à ne pas réutiliser.
+- Un projet Docker par environnement : `liane-prod` par défaut, `liane-dev` avec `-p liane-dev`. Chacun a son dossier,
+  son `.env` et son domaine. Jamais `liane` : c'est le projet de l'ancienne pile.
 - La sauvegarde du profil `backup` écrit sur le même serveur : prévoir une copie ailleurs.
 
 ## Ancienne version

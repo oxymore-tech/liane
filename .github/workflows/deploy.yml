@@ -12,6 +12,7 @@ on:
       - .github/workflows/deploy.yml
   push:
     branches:
+      - develop
       - main
     paths: *sources
 
@@ -98,7 +99,20 @@ jobs:
     concurrency: production
 
     steps:
+      - name: Set variables
+        run: |
+          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "project=liane-prod" >> $GITHUB_ENV
+            echo "branch=main" >> $GITHUB_ENV
+          fi
+
+          if [[ "${{ github.ref }}" == "refs/heads/develop" ]]; then
+            echo "project=liane-dev" >> $GITHUB_ENV
+            echo "branch=develop" >> $GITHUB_ENV
+          fi
+
       - name: Deploy on server
+        if: env.project != ''
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.HOST }}
@@ -108,9 +122,9 @@ jobs:
           command_timeout: 30m
           script: |
             set -e
-            test -d ~/liane-prod || git clone -b main git@github.com:oxymore-tech/liane.git ~/liane-prod
-            cd ~/liane-prod
+            test -d ~/${{ env.project }} || git clone -b "${{ env.branch }}" git@github.com:oxymore-tech/liane.git ~/${{ env.project }}
+            cd ~/${{ env.project }}
             git pull --ff-only
             cd deploy
             test -f .env || { echo "deploy/.env est absent : le créer à partir de production.env.example" >&2; exit 1; }
-            docker compose -f production.yml --env-file .env up -d --build --wait
+            docker compose -p "${{ env.project }}" -f production.yml --env-file .env up -d --build --wait
