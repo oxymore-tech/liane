@@ -1,7 +1,7 @@
 // Parcours « trajets, messages » dans un navigateur sans tête. Lancé par run.sh avec JOURNEY=journey-trips.mjs
 //, après seed-lianes.mjs et seed-trips.mjs. Un conducteur et deux passagers, chacun dans
 // son navigateur : géolocalisation simulée et accordée pour le conducteur et la première passagère,
-// refusée pour le second passager. Le conducteur et la première passagère ouvrent un porte-monnaie,
+// refusée pour le second passager. Le second passager demande un trajet, le conducteur y répond. Le conducteur et la première passagère ouvrent un porte-monnaie,
 // pas le second passager (l'API doit avoir un tarif : COST_SHARE_CENTS_PER_KM).
 // Les captures sont préfixées « trips- ».
 import { chromium } from "playwright";
@@ -279,6 +279,40 @@ await driver.getByRole("button", { name: "Annuler ce trajet" }).click();
 await confirmWith(driver, "Annuler le trajet");
 await driver.getByText("Ce trajet a été annulé par son conducteur.").waitFor();
 await shot(driver, "18-trajet-annule");
+
+// 9 bis. Quentin cherche un trajet pour demain ; Denis y répond en proposant ce trajet
+await quentin.goto(BASE + "/l/florac-mende");
+await quentin.getByRole("button", { name: "Je cherche un trajet" }).click();
+const wanted = parisDateTime(24 * 60 + 30);
+await quentin.getByLabel("Jour").fill(wanted.date);
+await quentin.getByLabel("Heure souhaitée").fill(wanted.time);
+await quentin.getByRole("heading", { name: "Je cherche un trajet" }).scrollIntoViewIfNeeded();
+await shot(quentin, "18b-demander-un-trajet");
+await quentin.getByRole("button", { name: "Demander ce trajet" }).click();
+await quentin.getByText("Votre demande : les conducteurs de la liane sont prévenus.").waitFor();
+await quentin.getByRole("heading", { name: "Trajets demandés" }).scrollIntoViewIfNeeded();
+await shot(quentin, "18c-demande-enregistree");
+await driver.goto(BASE + "/l/florac-mende");
+await driver.getByText("Demandé par Quentin F.").waitFor();
+await driver.getByRole("button", { name: "Proposer ce trajet" }).click();
+await driver.getByLabel("Heure de départ").waitFor();
+if ((await driver.getByLabel("Heure de départ").inputValue()) !== wanted.time) problems.push("le formulaire de réponse ne reprend pas l'heure demandée");
+if ((await driver.getByLabel("Jour").inputValue()) !== wanted.date) problems.push("le formulaire de réponse ne reprend pas le jour demandé");
+await driver.getByRole("heading", { name: "Proposer un trajet" }).scrollIntoViewIfNeeded();
+await shot(driver, "18d-repondre-a-une-demande");
+await driver.getByRole("button", { name: "Proposer ce trajet" }).click();
+await driver.waitForURL(/\/trajet\//);
+await driver.getByRole("link", { name: "Écrire à la liane" }).waitFor();
+await quentin.goto(BASE + "/trajet");
+await quentin.getByRole("heading", { name: "Proposés dans mes lianes" }).waitFor();
+await fullShot(quentin, "18e-mes-trajets-proposes");
+await quentin.goto(BASE + "/l/florac-mende");
+await quentin.getByRole("heading", { name: "Prochains trajets" }).waitFor();
+await quentin.waitForTimeout(800);
+if ((await quentin.getByText("Votre demande", { exact: false }).count()) !== 0) problems.push("la demande reste affichée après la réponse du conducteur");
+await quentin.goto(BASE + "/l/florac-mende/messages");
+await quentin.getByText(/Quentin F\. cherche un trajet/).waitFor();
+log("demande de trajet honorée par le conducteur");
 
 // 10. mes trajets
 await driver.goto(BASE + "/trajet");
