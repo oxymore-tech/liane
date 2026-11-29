@@ -57,7 +57,7 @@ await shot(admin, "01-liste");
 // peuplées nommées d'abord), les alentours, puis la rue après avoir touché une commune (ses points)
 const legend = (page) => page.getByRole("list", { name: "Légende de la carte, vue de loin" });
 const zoomOut = async (page, steps) => { for (let step = 0; step < steps; step++) { await page.getByRole("button", { name: "Zoom out" }).click(); await page.waitForTimeout(600); } };
-await legend(admin).getByText("Commune avec un arrêt de liane").waitFor();
+await legend(admin).getByText("Commune avec arrêt").waitFor();
 await admin.getByRole("list", { name: "Légende de la carte, vue de près" }).getByText("Arrêt d'une liane").waitFor();
 await search(admin, "");
 await shot(admin, "01b-carte-alentours");
