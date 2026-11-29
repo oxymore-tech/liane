@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use sqlx::types::Json;
 use sqlx::{FromRow, PgPool};
@@ -11,6 +13,7 @@ use crate::message;
 use crate::message::model::{MessageContent, TripReference};
 use crate::notification::Notifier;
 use crate::notification::push::PushNotification;
+use crate::trip::line::{self, Line, Section, StopOnLine, clamped_section, rank};
 use crate::trip::model::{
     AdminProof, AdminTrip, BookingInput, GestureInput, GestureKind, MyGesture, MyTrips,
     PassengerRow, PositionInput, PositionStatus, Trip, TripDetail, TripDirection, TripInput,
@@ -35,10 +38,11 @@ enum TripFilter {
 }
 
 #[derive(Debug, FromRow)]
-struct StopOnLine {
-    rallying_point_id: Uuid,
-    ordinal: i32,
-    distance_meters: i32,
+struct LineStopRow {
+    liane_id: Uuid,
+    duration_seconds: Option<i32>,
+    #[sqlx(flatten)]
+    stop: StopOnLine,
 }
 
 #[derive(Debug, FromRow)]
@@ -51,6 +55,16 @@ struct LockedTrip {
     to_rp_id: Uuid,
     seat_count: i32,
     state: TripState,
+}
+
+impl LockedTrip {
+    fn section(&self) -> Section<'_> {
+        Section {
+            direction: self.direction,
+            from: &self.from_rp_id,
+            to: &self.to_rp_id,
+        }
+    }
 }
 
 pub async fn create(
@@ -294,7 +308,7 @@ pub async fn book(
         (Some(from), Some(to)) => (from, to),
         (from, to) => {
             let (default_from, default_to) =
-                clamped_section(&stops, &trip, &member_from, &member_to)
+                clamped_section(&stops, trip.section(), &member_from, &member_to)
                     .ok_or(AppError::BadRequest)?;
             (from.unwrap_or(default_from), to.unwrap_or(default_to))
         }
@@ -687,16 +701,22 @@ async fn find_trips(db: &PgPool, viewer_id: &Uuid, filter: TripFilter) -> Result
                 ) AS passenger_count,
                 t.distance_meters,
                 t.state,
-                EXISTS (
-                    SELECT 1 FROM trip_member tm
-                    WHERE tm.trip_id = t.id AND tm.user_id = $1 AND tm.canceled_at IS NULL
-                ) AS viewer_is_passenger,
+                viewer_booking.from_rp_id AS viewer_from_id,
+                viewer_membership.board_rp_id AS viewer_board_id,
+                viewer_membership.alight_rp_id AS viewer_alight_id,
                 driver.wallet_opened_at IS NOT NULL AS driver_has_wallet
             FROM trip t
             INNER JOIN liane l ON l.id = t.liane_id
             INNER JOIN "user" driver ON driver.id = t.driver_id
             INNER JOIN rallying_point origin ON origin.id = t.from_rp_id
             INNER JOIN rallying_point destination ON destination.id = t.to_rp_id
+            LEFT JOIN trip_member viewer_booking
+                ON viewer_booking.trip_id = t.id
+                AND viewer_booking.user_id = $1
+                AND viewer_booking.canceled_at IS NULL
+            LEFT JOIN liane_member viewer_membership
+                ON viewer_membership.liane_id = t.liane_id
+                AND viewer_membership.user_id = $1
             WHERE {condition}
             ORDER BY {order}
             LIMIT $3
@@ -708,20 +728,79 @@ async fn find_trips(db: &PgPool, viewer_id: &Uuid, filter: TripFilter) -> Result
     .fetch_all(db)
     .await?;
 
+    let liane_ids: Vec<Uuid> = rows.iter().map(|row| row.liane_id).collect();
+    let lines = find_lines(db, &liane_ids).await?;
+    let no_line = Line::default();
     let now = Utc::now();
     Ok(rows
         .into_iter()
-        .map(|row| to_trip(row, viewer_id, now))
+        .map(|row| {
+            let line = lines.get(&row.liane_id).unwrap_or(&no_line);
+            to_trip(row, viewer_id, now, line)
+        })
         .collect())
 }
 
-fn to_trip(row: TripRow, viewer_id: &Uuid, now: DateTime<Utc>) -> Trip {
-    let my_role = if &row.driver_id == viewer_id {
+async fn find_lines(db: &PgPool, liane_ids: &[Uuid]) -> Result<HashMap<Uuid, Line>> {
+    let rows = sqlx::query_as::<_, LineStopRow>(
+        r#"
+            SELECT
+                ls.liane_id,
+                l.duration_seconds,
+                ls.rallying_point_id,
+                rp.label,
+                rp.city,
+                ls.ordinal,
+                ls.distance_meters
+            FROM liane_stop ls
+            INNER JOIN liane l ON l.id = ls.liane_id
+            INNER JOIN rallying_point rp ON rp.id = ls.rallying_point_id
+            WHERE ls.liane_id = ANY($1)
+            ORDER BY ls.liane_id, ls.ordinal
+        "#,
+    )
+    .bind(liane_ids)
+    .fetch_all(db)
+    .await?;
+    Ok(line::by_liane(
+        rows.into_iter()
+            .map(|row| (row.liane_id, row.duration_seconds, row.stop))
+            .collect(),
+    ))
+}
+
+fn boarding_stop(row: &TripRow, line: &Line, section: Section) -> Option<TripStop> {
+    let usual = || {
+        let (board, alight) = (row.viewer_board_id?, row.viewer_alight_id?);
+        let (member_from, member_to) = match row.direction {
+            TripDirection::Outbound => (board, alight),
+            TripDirection::Return => (alight, board),
+        };
+        clamped_section(&line.stops, section, &member_from, &member_to).map(|(from, _)| from)
+    };
+    let stop_id = row.viewer_from_id.or_else(usual)?;
+    line::find(&line.stops, &stop_id).map(StopOnLine::to_trip_stop)
+}
+
+fn to_trip(row: TripRow, viewer_id: &Uuid, now: DateTime<Utc>, line: &Line) -> Trip {
+    let viewer_is_driver = &row.driver_id == viewer_id;
+    let my_role = if viewer_is_driver {
         Some(TripRole::Driver)
-    } else if row.viewer_is_passenger {
+    } else if row.viewer_from_id.is_some() {
         Some(TripRole::Passenger)
     } else {
         None
+    };
+    let section = Section {
+        direction: row.direction,
+        from: &row.from_id,
+        to: &row.to_id,
+    };
+    let stop_times = line::stop_times(line, section, row.departure_time);
+    let my_boarding_stop = if viewer_is_driver {
+        None
+    } else {
+        boarding_stop(&row, line, section)
     };
     Trip {
         id: row.id,
@@ -753,6 +832,8 @@ fn to_trip(row: TripRow, viewer_id: &Uuid, now: DateTime<Utc>) -> Trip {
         is_open: rules::is_open(row.state, row.departure_time, now),
         my_role,
         driver_has_wallet: row.driver_has_wallet,
+        stop_times,
+        my_boarding_stop,
     }
 }
 
@@ -820,27 +901,17 @@ async fn member_section(
 async fn find_stops(db: &PgPool, liane_id: &Uuid) -> Result<Vec<StopOnLine>> {
     let stops = sqlx::query_as::<_, StopOnLine>(
         r#"
-            SELECT rallying_point_id, ordinal, distance_meters
-            FROM liane_stop
-            WHERE liane_id = $1
-            ORDER BY ordinal
+            SELECT ls.rallying_point_id, rp.label, rp.city, ls.ordinal, ls.distance_meters
+            FROM liane_stop ls
+            INNER JOIN rallying_point rp ON rp.id = ls.rallying_point_id
+            WHERE ls.liane_id = $1
+            ORDER BY ls.ordinal
         "#,
     )
     .bind(liane_id)
     .fetch_all(db)
     .await?;
     Ok(stops)
-}
-
-/// Rang d'un arrêt dans le sens du trajet : il croît du départ vers l'arrivée.
-fn rank(stops: &[StopOnLine], direction: TripDirection, stop_id: &Uuid) -> Option<i32> {
-    let stop = stops
-        .iter()
-        .find(|stop| &stop.rallying_point_id == stop_id)?;
-    Some(match direction {
-        TripDirection::Outbound => stop.ordinal,
-        TripDirection::Return => -stop.ordinal,
-    })
 }
 
 /// Distance le long de la liane entre deux de ses arrêts pris dans le sens du trajet.
@@ -853,12 +924,7 @@ fn section_distance(
     if rank(stops, direction, from)? >= rank(stops, direction, to)? {
         return None;
     }
-    let distance_of = |stop_id: &Uuid| {
-        stops
-            .iter()
-            .find(|stop| &stop.rallying_point_id == stop_id)
-            .map(|stop| stop.distance_meters)
-    };
+    let distance_of = |stop_id: &Uuid| line::find(stops, stop_id).map(|stop| stop.distance_meters);
     Some((distance_of(to)? - distance_of(from)?).abs())
 }
 
@@ -875,27 +941,6 @@ fn is_within_trip(stops: &[StopOnLine], trip: &LockedTrip, from: &Uuid, to: &Uui
         }
         _ => false,
     }
-}
-
-/// La partie du tronçon habituel du membre que couvre le trajet, s'il y en a une.
-fn clamped_section(
-    stops: &[StopOnLine],
-    trip: &LockedTrip,
-    member_from: &Uuid,
-    member_to: &Uuid,
-) -> Option<(Uuid, Uuid)> {
-    let rank_of = |stop_id| rank(stops, trip.direction, stop_id);
-    let from = if rank_of(member_from)? < rank_of(&trip.from_rp_id)? {
-        trip.from_rp_id
-    } else {
-        *member_from
-    };
-    let to = if rank_of(member_to)? > rank_of(&trip.to_rp_id)? {
-        trip.to_rp_id
-    } else {
-        *member_to
-    };
-    (rank_of(&from)? < rank_of(&to)?).then_some((from, to))
 }
 
 fn validated_position(position: PositionInput) -> Result<PositionInput> {
@@ -1003,20 +1048,7 @@ async fn announce_driver_gesture(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn line() -> (Vec<StopOnLine>, Vec<Uuid>) {
-        let ids: Vec<Uuid> = (0..4).map(|_| Uuid::now_v7()).collect();
-        let stops = ids
-            .iter()
-            .enumerate()
-            .map(|(index, id)| StopOnLine {
-                rallying_point_id: *id,
-                ordinal: index as i32,
-                distance_meters: index as i32 * 10_000,
-            })
-            .collect();
-        (stops, ids)
-    }
+    use crate::trip::line::tests::line;
 
     fn trip(direction: TripDirection, from: Uuid, to: Uuid) -> LockedTrip {
         LockedTrip {
@@ -1061,22 +1093,5 @@ mod tests {
         assert!(is_within_trip(&stops, &back, &ids[3], &ids[2]));
         assert!(!is_within_trip(&stops, &back, &ids[2], &ids[3]));
         assert!(!is_within_trip(&stops, &back, &ids[2], &ids[0]));
-    }
-
-    #[test]
-    fn the_usual_section_of_a_member_is_clamped_to_the_trip() {
-        let (stops, ids) = line();
-        let outbound = trip(TripDirection::Outbound, ids[1], ids[2]);
-        assert_eq!(
-            clamped_section(&stops, &outbound, &ids[0], &ids[3]),
-            Some((ids[1], ids[2]))
-        );
-        assert_eq!(clamped_section(&stops, &outbound, &ids[2], &ids[3]), None);
-
-        let back = trip(TripDirection::Return, ids[3], ids[0]);
-        assert_eq!(
-            clamped_section(&stops, &back, &ids[2], &ids[1]),
-            Some((ids[2], ids[1]))
-        );
     }
 }

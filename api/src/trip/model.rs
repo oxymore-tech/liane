@@ -135,6 +135,12 @@ impl TripStop {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StopTime {
+    pub stop_id: Uuid,
+    pub time: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TripUser {
     pub id: Uuid,
@@ -168,13 +174,17 @@ pub struct TripRow {
     pub passenger_count: i64,
     pub distance_meters: i32,
     pub state: TripState,
-    pub viewer_is_passenger: bool,
+    pub viewer_from_id: Option<Uuid>,
+    pub viewer_board_id: Option<Uuid>,
+    pub viewer_alight_id: Option<Uuid>,
     pub driver_has_wallet: bool,
 }
 
 /// `from_stop` et `to_stop` sont le départ et l'arrivée du conducteur, dans le sens du trajet.
 /// `is_open` : le trajet est encore à venir ou en cours (ni terminé, ni annulé, ni périmé).
 /// `driver_has_wallet` : le conducteur partage les frais avec les passagers qui ont aussi un porte-monnaie.
+/// `stop_times` : heure de passage estimée à chaque arrêt couvert, vide si la durée de la liane est inconnue.
+/// `my_boarding_stop` : où monte celui qui consulte, arrêt réservé ou, à défaut, arrêt habituel couvert par le trajet.
 #[derive(Debug, Clone, Serialize)]
 pub struct Trip {
     pub id: Uuid,
@@ -191,6 +201,8 @@ pub struct Trip {
     pub is_open: bool,
     pub my_role: Option<TripRole>,
     pub driver_has_wallet: bool,
+    pub stop_times: Vec<StopTime>,
+    pub my_boarding_stop: Option<TripStop>,
 }
 
 #[derive(Debug, Serialize)]

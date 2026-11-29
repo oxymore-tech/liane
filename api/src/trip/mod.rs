@@ -6,6 +6,7 @@ use crate::trip::handler::{
 };
 
 mod handler;
+mod line;
 pub mod model;
 mod proof;
 mod rules;

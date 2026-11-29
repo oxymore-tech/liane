@@ -764,3 +764,84 @@ async fn leaving_a_liane_cancels_planned_trips_and_bookings() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
 }
+
+fn minutes_after_departure(trip: &Value, stop_time: &Value) -> i64 {
+    let parse = |value: &Value| {
+        chrono::DateTime::parse_from_rfc3339(value.as_str().expect("heure")).expect("heure lisible")
+    };
+    (parse(&stop_time["time"]) - parse(&trip["departure_time"])).num_minutes()
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_trip_tells_when_it_passes_at_each_stop_and_where_the_viewer_boards() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(3).await;
+    let (a, b, c) = (&points[0], &points[1], &points[2]);
+    let liane = app
+        .create_liane(&admin, &unique_name("Passage"), &[a, b, c])
+        .await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (driver, _) = app.new_member("Denis", liane_id, a, c).await;
+    let (paula, _) = app.new_member("Paula", liane_id, b, c).await;
+
+    let without_duration = propose(&app, liane_id, &driver, trip_input(120, "Outbound", 3)).await;
+    if liane["duration_seconds"].is_null() {
+        assert_eq!(without_duration["stop_times"], json!([]));
+    }
+
+    sqlx::query("UPDATE liane SET duration_seconds = 3600 WHERE id = $1::uuid")
+        .bind(liane_id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let distance_of = |index: usize| liane["stop_distances"][index].as_i64().unwrap();
+    let expected_minutes_at_b = (3600 * distance_of(1) / distance_of(2) + 30) / 60;
+
+    let trip_id = without_duration["id"].as_str().unwrap();
+    let (_, seen_by_driver) = app.get(&format!("/trip/{trip_id}"), Some(&driver)).await;
+    let stop_times = seen_by_driver["stop_times"].as_array().unwrap();
+    assert_eq!(
+        stop_times
+            .iter()
+            .map(|stop_time| stop_time["stop_id"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!(a.id), json!(b.id), json!(c.id)]
+    );
+    assert_eq!(
+        stop_times
+            .iter()
+            .map(|stop_time| minutes_after_departure(&seen_by_driver, stop_time))
+            .collect::<Vec<_>>(),
+        vec![0, expected_minutes_at_b, 60]
+    );
+    assert_eq!(seen_by_driver["my_boarding_stop"], Value::Null);
+
+    let (_, listed) = app
+        .get(&format!("/liane/{liane_id}/trip"), Some(&paula))
+        .await;
+    assert_eq!(listed[0]["my_boarding_stop"]["id"], json!(b.id));
+    assert_eq!(listed[0]["stop_times"].as_array().unwrap().len(), 3);
+
+    let (status, _) = app
+        .post(
+            &format!("/trip/{trip_id}/passenger"),
+            Some(&paula),
+            json!({ "from_stop_id": a.id, "to_stop_id": b.id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, mine) = app.get("/trip/mine", Some(&paula)).await;
+    assert_eq!(mine["upcoming"][0]["my_boarding_stop"]["id"], json!(a.id));
+
+    let back = propose(&app, liane_id, &driver, trip_input(300, "Return", 3)).await;
+    assert_eq!(back["stop_times"][0]["stop_id"], json!(c.id));
+    let (_, back_for_paula) = app
+        .get(
+            &format!("/trip/{}", back["id"].as_str().unwrap()),
+            Some(&paula),
+        )
+        .await;
+    assert_eq!(back_for_paula["my_boarding_stop"]["id"], json!(c.id));
+}
