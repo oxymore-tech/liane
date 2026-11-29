@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   deletePushSubscription,
   getPushConfig,
   savePushSubscription,
 } from "@/api/push";
-import { Button, Card, mutedClass, Notice } from "@/components/ui";
+import { Button, Card, linkClass, mutedClass, Notice } from "@/components/ui";
 
 /**
  * `needs-install` : sur iPhone, les notifications n'existent que si le site a été ajouté à l'écran d'accueil.
@@ -126,6 +127,15 @@ export function NotificationSettings() {
   return (
     <Card className="flex flex-col gap-2">
       <h2 className="font-bold">Notifications</h2>
+      {(status === "off" || status === "on") && (
+        <p>
+          Vous êtes prévenu des nouveaux trajets de vos jours, sur votre
+          tronçon.{" "}
+          <Link href="/liane" className={linkClass}>
+            Modifier dans mes lianes
+          </Link>
+        </p>
+      )}
       {status === "off" && (
         <>
           <p className={mutedClass}>

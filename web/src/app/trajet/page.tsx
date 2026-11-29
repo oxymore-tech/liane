@@ -17,6 +17,11 @@ import {
   sectionTitleClass,
 } from "@/components/ui";
 
+const proposedLabel = (count: number) =>
+  count === 1
+    ? "1 trajet vous est proposé ci-dessous."
+    : `${count} trajets vous sont proposés ci-dessous.`;
+
 export default function MyTripsPage() {
   const { user, loading } = useAppContext();
   const { data: trips } = useQuery({
@@ -51,7 +56,15 @@ export default function MyTripsPage() {
     <Page title="Mes trajets">
       <MyTabs />
       <h2 className={sectionTitleClass}>À venir</h2>
-      {trips?.upcoming.length === 0 && (
+      {trips?.upcoming.length === 0 && trips.proposed.length > 0 && (
+        <MascotNote>
+          <p>
+            Vous n'êtes inscrit à aucun trajet.{" "}
+            {proposedLabel(trips.proposed.length)}
+          </p>
+        </MascotNote>
+      )}
+      {trips?.upcoming.length === 0 && trips.proposed.length === 0 && (
         <MascotNote>
           <p>
             Aucun trajet à venir. Ouvrez une de vos lianes pour proposer un
