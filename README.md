@@ -139,7 +139,10 @@ UPDATE "user" SET is_admin = true WHERE phone = '+33612345678';
 
 ## Mise en production
 
-Rien n'est déployé automatiquement. `deploy/production.yml` décrit la base, l'API, Martin, le site, et en
+Un push sur `main` qui touche `api/`, `web/` ou `deploy/production.yml` lance le workflow `Deploy` : il joue les tests
+(serveur avec base, format, clippy, site), publie leur rapport, puis, s'ils sont verts, met à jour `~/liane-pwa` sur le
+serveur et relance les services. Les mêmes tests tournent sur chaque pull request, sans déploiement. Le fichier `deploy/.env` reste sur le serveur, hors du
+dépôt ; sans lui le workflow s'arrête. `deploy/production.yml` décrit la base, l'API, Martin, le site, et en
 option OSRM et une sauvegarde quotidienne ; `deploy/production.env.example` documente ses variables.
 
 ```bash
@@ -154,11 +157,13 @@ docker compose -f production.yml --env-file .env up -d --build
   dont dépend la limite de débit. Le serveur Next, lui, relaie l'en-tête `X-Forwarded-For` sans le compléter.
 - `GET /api/health` répond 200 quand la base est joignable et les migrations appliquées, 503 sinon, et indique
   si OSRM répond. Les images ont un contrôle de santé intégré.
+- Les services facultatifs se choisissent dans `.env` : `COMPOSE_PROFILES=osrm,backup`.
+- Le projet Docker s'appelle `liane-pwa` : `liane` est celui de l'ancienne pile, à ne pas réutiliser.
 - La sauvegarde du profil `backup` écrit sur le même serveur : prévoir une copie ailleurs.
 
 ## Ancienne version
 
 `back/`, `app/`, `common/`, le `Dockerfile` de la racine, `deploy/liane.yml`, `dev.yml`, `e2e.yml`, `test.yml`,
-`website.yml`, `osm.yml`, `deploy/liane`, `deploy/utils.sh` et les workflows `.github/` servent l'ancienne pile
+`website.yml`, `osm.yml`, `deploy/liane`, `deploy/utils.sh` et les workflows `ios.yml` et `android.yml` servent l'ancienne pile
 (.NET, MongoDB, React Native). La réécriture n'en dépend pas. Ils sont conservés tant que leur retrait n'est pas
 décidé.

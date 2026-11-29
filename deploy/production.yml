@@ -2,7 +2,7 @@
 #
 #   cp production.env.example .env      # puis remplir les valeurs (aucun secret n'est écrit ici)
 #   docker compose -f production.yml --env-file .env up -d --build
-#   docker compose -f production.yml --env-file .env --profile osrm --profile backup up -d   # services facultatifs
+#   services facultatifs : COMPOSE_PROFILES=osrm,backup dans .env
 #
 # Rien n'est publié sur l'hôte : seul le reverse proxy Traefik, par le réseau externe TRAEFIK_NETWORK,
 # atteint le site, l'API et les tuiles. La base n'est joignable que des autres services.
@@ -15,7 +15,8 @@
 # Les services se joignent par des noms propres à Liane (liane-postgres, liane-api, liane-martin, liane-osrm) :
 # sur le réseau partagé avec Traefik, un autre projet peut avoir un service nommé « postgres » ou « api ».
 
-name: liane
+# Le projet ne s'appelle pas « liane » : c'est le nom de l'ancienne pile, dont les conteneurs seraient remplacés.
+name: liane-pwa
 
 x-traefik-router: &traefik
   traefik.enable: "true"

@@ -2,97 +2,115 @@ name: Deploy
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths: &sources
+      - api/**
+      - cli/**
+      - web/**
+      - deploy/production.yml
+      - deploy/martin/**
+      - .github/workflows/deploy.yml
   push:
     branches:
-      - develop
       - main
-    paths:
-      - back/**
-      - web/**
-      - deploy/**
-      - common/**
+    paths: *sources
 
-concurrency:
-  group: "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
-  cancel-in-progress: false
+permissions:
+  contents: read
+  checks: write
 
 jobs:
-  
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:18-3.6
+        env:
+          POSTGRES_DB: liane_test
+          POSTGRES_USER: liane
+          POSTGRES_PASSWORD: liane
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U liane -d liane_test -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgres://liane:liane@localhost:5432/liane_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            api
+            cli
+      - uses: taiki-e/install-action@nextest
+
+      - name: Format
+        run: cargo fmt --check --manifest-path api/Cargo.toml && cargo fmt --check --manifest-path cli/Cargo.toml
+      - name: Clippy
+        run: |
+          cargo clippy --locked --all-targets --manifest-path api/Cargo.toml -- -D warnings
+          cargo clippy --locked --all-targets --manifest-path cli/Cargo.toml -- -D warnings
+      - name: Integration tests
+        working-directory: api
+        run: cargo nextest run --locked --profile ci --run-ignored all
+
+      - name: Test report
+        uses: dorny/test-reporter@v2
+        if: always()
+        with:
+          name: Integration tests
+          path: api/target/nextest/ci/junit.xml
+          reporter: java-junit
+          fail-on-error: true
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
+      - run: yarn install --immutable
+      - run: yarn lint
+      - run: yarn tsc --noEmit
+      - run: yarn build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
   deployment:
+    if: github.event_name != 'pull_request'
+    needs: [api, web]
     runs-on: ubuntu-latest
     environment: production
     concurrency: production
 
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Set variables
-        run: |
-          if [[ "${{ github.base_ref }}" == "main" || "${{github.ref}}" == "refs/heads/main" ]]; then
-            echo "project=liane" >> $GITHUB_ENV
-            echo "branch=main" >> $GITHUB_ENV
-          fi
-
-          if [[ "${{ github.base_ref }}" == "develop" || "${{github.ref}}" == "refs/heads/develop"  ]]; then
-            echo "project=liane-dev" >> $GITHUB_ENV
-            echo "branch=develop" >> $GITHUB_ENV
-          fi
-
       - name: Deploy on server
-        uses: appleboy/ssh-action@master
+        uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USER }}
           key: ${{ secrets.KEY }}
           port: ${{ secrets.PORT }}
+          command_timeout: 30m
           script: |
             set -e
-            cd ~
-            git clone -b "${{ env.branch }}" git@github.com:oxymore-tech/liane.git "${{ env.project }}" || true;
-            cd "${{ env.project }}/deploy"
-            git pull
-            ./liane test
-            ./liane start
-
-      - name: Copy test results
-        uses: nicklasfrahm/scp-action@main
-        if: always()
-        with:
-          direction: download
-          insecure_ignore_fingerprint: true
-          host: ${{ secrets.HOST }}
-          username: ${{ secrets.USER }}
-          key: ${{ secrets.KEY }}
-          port: ${{ secrets.PORT }}
-          source: "/tmp/it-${{ env.project }}/test-results.trx"
-          target: "test-results.trx"
-
-      - name: Copy e2e results
-        uses: nicklasfrahm/scp-action@main
-        if: always()
-        with:
-          direction: download
-          insecure_ignore_fingerprint: true
-          host: ${{ secrets.HOST }}
-          username: ${{ secrets.USER }}
-          key: ${{ secrets.KEY }}
-          port: ${{ secrets.PORT }}
-          source: "/tmp/e2e-${{ env.project }}/junit.xml"
-          target: "e2e-junit.xml"
-
-      - name: Test report
-        uses: dorny/test-reporter@v1
-        if: always()
-        with:
-          name: Integration tests
-          path: "test-results.trx"
-          reporter: dotnet-trx
-          fail-on-error: true
-          
-      - name: e2e test report
-        uses: dorny/test-reporter@v1
-        if: always()
-        with:
-          name: e2e tests
-          path: e2e-junit.xml
-          reporter: jest-junit
+            test -d ~/liane-pwa || git clone -b main git@github.com:oxymore-tech/liane.git ~/liane-pwa
+            cd ~/liane-pwa
+            git pull --ff-only
+            cd deploy
+            test -f .env || { echo "deploy/.env est absent : le créer à partir de production.env.example" >&2; exit 1; }
+            docker compose -f production.yml --env-file .env up -d --build --wait
