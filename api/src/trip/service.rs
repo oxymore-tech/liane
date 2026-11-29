@@ -20,6 +20,7 @@ use crate::trip::model::{
     TripLiane, TripPassenger, TripRole, TripRow, TripState, TripStop, TripSummary, TripUser,
 };
 use crate::trip::proof::{self, Occupant};
+use crate::trip::request;
 use crate::trip::rules::{
     self, END_CLOSES_AFTER_SECONDS, MAX_SEAT_COUNT, MIN_SEAT_COUNT, Refusal,
     START_CLOSES_AFTER_SECONDS, START_OPENS_BEFORE_SECONDS,
@@ -92,6 +93,25 @@ pub async fn create(
     let stops = find_stops(db, liane_id).await?;
     let distance_meters =
         section_distance(&stops, input.direction, &from, &to).ok_or(AppError::BadRequest)?;
+    let section_of_trip = Section {
+        direction: input.direction,
+        from: &from,
+        to: &to,
+    };
+    let answered = match &input.trip_request_id {
+        Some(request_id) => Some(
+            request::check_answer(
+                db,
+                request_id,
+                liane_id,
+                &driver.id,
+                &stops,
+                section_of_trip,
+            )
+            .await?,
+        ),
+        None => None,
+    };
 
     let id: Uuid = sqlx::query_scalar(
         r#"
@@ -124,10 +144,31 @@ pub async fn create(
     );
     let content = MessageContent::TripProposed(trip_reference(trip));
     announce(db, notifier, trip, &content, &text).await?;
+
+    let requester_id = match answered {
+        Some(request) if request::mark_answered(db, &request.id, &id).await? => {
+            Some(request.user_id)
+        }
+        _ => None,
+    };
+    let other_member_ids = liane::find_member_ids_except(db, liane_id, &driver.id)
+        .await?
+        .into_iter()
+        .filter(|member_id| Some(*member_id) != requester_id)
+        .collect();
     notifier.push(
         db,
-        liane::find_member_ids_except(db, liane_id, &driver.id).await?,
-        trip_notification(trip, format!("Nouveau trajet · {}", trip.liane.name), text),
+        other_member_ids,
+        trip_notification(
+            trip,
+            format!("Nouveau trajet · {}", trip.liane.name),
+            text.clone(),
+        ),
+    );
+    notifier.push(
+        db,
+        requester_id.into_iter().collect(),
+        trip_notification(trip, "Un trajet pour votre demande".to_string(), text),
     );
     Ok(detail)
 }
@@ -146,7 +187,7 @@ pub async fn list_open_of_liane(
 
 const NOBODY: Uuid = Uuid::nil();
 
-async fn is_public_liane(db: &PgPool, liane_id: &Uuid) -> Result<bool> {
+pub(super) async fn is_public_liane(db: &PgPool, liane_id: &Uuid) -> Result<bool> {
     let is_active: Option<bool> = sqlx::query_scalar("SELECT is_active FROM liane WHERE id = $1")
         .bind(liane_id)
         .fetch_optional(db)
@@ -420,7 +461,7 @@ pub async fn book(
         }
     };
     let distance_meters = section_distance(&stops, trip.direction, &from, &to)
-        .filter(|_| is_within_trip(&stops, &trip, &from, &to))
+        .filter(|_| line::is_within(&stops, trip.section(), &from, &to))
         .ok_or(AppError::BadRequest)?;
 
     let bookings: Vec<Uuid> = sqlx::query_scalar(
@@ -706,7 +747,7 @@ pub async fn withdraw_member(
     for trip_id in booked {
         remove_booking(db, notifier, &trip_id, &member).await?;
     }
-    Ok(())
+    request::withdraw_all_of_member(db, liane_id, user_id).await
 }
 
 pub async fn list_for_admin(db: &PgPool, admin_id: &Uuid) -> Result<Vec<AdminTrip>> {
@@ -1004,7 +1045,7 @@ async fn lock(connection: &mut sqlx::PgConnection, id: &Uuid) -> Result<LockedTr
 }
 
 /// Le tronçon de l'adhésion d'un membre, dans le sens du trajet. Refuse un non-membre.
-async fn member_section(
+pub(super) async fn member_section(
     db: &PgPool,
     liane_id: &Uuid,
     user_id: &Uuid,
@@ -1019,7 +1060,7 @@ async fn member_section(
     })
 }
 
-async fn find_stops(db: &PgPool, liane_id: &Uuid) -> Result<Vec<StopOnLine>> {
+pub(super) async fn find_stops(db: &PgPool, liane_id: &Uuid) -> Result<Vec<StopOnLine>> {
     let stops = sqlx::query_as::<_, StopOnLine>(
         r#"
             SELECT ls.rallying_point_id, rp.label, rp.city, ls.ordinal, ls.distance_meters
@@ -1036,7 +1077,7 @@ async fn find_stops(db: &PgPool, liane_id: &Uuid) -> Result<Vec<StopOnLine>> {
 }
 
 /// Distance le long de la liane entre deux de ses arrêts pris dans le sens du trajet.
-fn section_distance(
+pub(super) fn section_distance(
     stops: &[StopOnLine],
     direction: TripDirection,
     from: &Uuid,
@@ -1047,21 +1088,6 @@ fn section_distance(
     }
     let distance_of = |stop_id: &Uuid| line::find(stops, stop_id).map(|stop| stop.distance_meters);
     Some((distance_of(to)? - distance_of(from)?).abs())
-}
-
-fn is_within_trip(stops: &[StopOnLine], trip: &LockedTrip, from: &Uuid, to: &Uuid) -> bool {
-    let rank_of = |stop_id| rank(stops, trip.direction, stop_id);
-    match (
-        rank_of(&trip.from_rp_id),
-        rank_of(from),
-        rank_of(to),
-        rank_of(&trip.to_rp_id),
-    ) {
-        (Some(trip_from), Some(from), Some(to), Some(trip_to)) => {
-            trip_from <= from && from < to && to <= trip_to
-        }
-        _ => false,
-    }
 }
 
 fn validated_position(position: PositionInput) -> Result<PositionInput> {
@@ -1077,11 +1103,11 @@ fn validated_position(position: PositionInput) -> Result<PositionInput> {
     }
 }
 
-fn refused(refusal: Refusal) -> AppError {
+pub(super) fn refused(refusal: Refusal) -> AppError {
     AppError::Conflict(refusal.code().to_string())
 }
 
-fn pseudo(user: &TripUser) -> &str {
+pub(super) fn pseudo(user: &TripUser) -> &str {
     user.pseudo.as_deref().unwrap_or("Un membre")
 }
 
@@ -1103,11 +1129,11 @@ fn passenger_ids(detail: &TripDetail) -> Vec<Uuid> {
         .collect()
 }
 
-fn section(trip: &Trip) -> String {
+pub(super) fn section(trip: &Trip) -> String {
     format!("{} → {}", trip.from_stop.name(), trip.to_stop.name())
 }
 
-fn trip_notification(trip: &Trip, title: String, body: String) -> PushNotification {
+pub(super) fn trip_notification(trip: &Trip, title: String, body: String) -> PushNotification {
     PushNotification {
         title,
         body,
@@ -1205,14 +1231,34 @@ mod tests {
     fn a_passenger_section_must_lie_within_the_driver_section() {
         let (stops, ids) = line();
         let outbound = trip(TripDirection::Outbound, ids[1], ids[3]);
-        assert!(is_within_trip(&stops, &outbound, &ids[1], &ids[3]));
-        assert!(is_within_trip(&stops, &outbound, &ids[2], &ids[3]));
-        assert!(!is_within_trip(&stops, &outbound, &ids[0], &ids[2]));
-        assert!(!is_within_trip(&stops, &outbound, &ids[3], &ids[2]));
+        assert!(line::is_within(
+            &stops,
+            outbound.section(),
+            &ids[1],
+            &ids[3]
+        ));
+        assert!(line::is_within(
+            &stops,
+            outbound.section(),
+            &ids[2],
+            &ids[3]
+        ));
+        assert!(!line::is_within(
+            &stops,
+            outbound.section(),
+            &ids[0],
+            &ids[2]
+        ));
+        assert!(!line::is_within(
+            &stops,
+            outbound.section(),
+            &ids[3],
+            &ids[2]
+        ));
 
         let back = trip(TripDirection::Return, ids[3], ids[1]);
-        assert!(is_within_trip(&stops, &back, &ids[3], &ids[2]));
-        assert!(!is_within_trip(&stops, &back, &ids[2], &ids[3]));
-        assert!(!is_within_trip(&stops, &back, &ids[2], &ids[0]));
+        assert!(line::is_within(&stops, back.section(), &ids[3], &ids[2]));
+        assert!(!line::is_within(&stops, back.section(), &ids[2], &ids[3]));
+        assert!(!line::is_within(&stops, back.section(), &ids[2], &ids[0]));
     }
 }

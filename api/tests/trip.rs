@@ -1060,3 +1060,178 @@ async fn the_driver_and_the_passengers_are_reminded_once_when_gestures_open() {
     assert_eq!(reminders_of(&paula_device), 1);
     assert_eq!(reminders_of(&bystander_device), 0);
 }
+
+fn request_input(minutes: i64, direction: &str) -> Value {
+    json!({ "departure_time": in_minutes(minutes), "direction": direction })
+}
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_member_asks_for_a_trip_and_a_driver_answers_by_proposing_one() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(3).await;
+    let (a, b, c) = (&points[0], &points[1], &points[2]);
+    let liane = app
+        .create_liane(&admin, &unique_name("Demande"), &[a, b, c])
+        .await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (driver, _) = app.new_member("Denis", liane_id, a, c).await;
+    let (paula, paula_id) = app.new_member("Paula", liane_id, b, c).await;
+    let (walker, _) = app.new_user("Nora").await;
+    let (status, _) = app
+        .post(
+            &format!("/liane/{liane_id}/membership"),
+            Some(&walker),
+            common::membership(a, c, "1111111", "Both", false),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (stranger, _) = app.new_user("Sam").await;
+    let driver_device = app.subscribe_device(&driver).await;
+    let paula_device = app.subscribe_device(&paula).await;
+    let walker_device = app.subscribe_device(&walker).await;
+    let requests = format!("/liane/{liane_id}/trip_request");
+    let trips = format!("/liane/{liane_id}/trip");
+
+    let (status, _) = app
+        .post(&requests, Some(&stranger), request_input(120, "Outbound"))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = app
+        .post(&requests, Some(&paula), request_input(-30, "Outbound"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = app
+        .post(
+            &requests,
+            Some(&paula),
+            json!({ "departure_time": in_minutes(120), "direction": "Outbound", "from_stop_id": c.id, "to_stop_id": b.id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, request) = app
+        .post(&requests, Some(&paula), request_input(120, "Outbound"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{request}");
+    let request_id = request["id"].as_str().unwrap();
+    assert_eq!(request["from_stop"]["id"], json!(b.id));
+    assert_eq!(request["to_stop"]["id"], json!(c.id));
+    assert_eq!(request["user"]["id"], paula_id);
+    assert_eq!(request["is_mine"], true);
+
+    let (status, _) = app.get(&requests, Some(&stranger)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, seen_by_driver) = app.get(&requests, Some(&driver)).await;
+    assert_eq!(seen_by_driver.as_array().unwrap().len(), 1);
+    assert_eq!(seen_by_driver[0]["id"], request["id"]);
+    assert_eq!(seen_by_driver[0]["is_mine"], false);
+
+    let (_, thread) = app
+        .get(&format!("/liane/{liane_id}/message"), Some(&driver))
+        .await;
+    let announced = thread["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["kind"] == "TripRequested")
+        .expect("demande annoncée dans le fil");
+    assert_eq!(announced["data"]["trip_request_id"], request["id"]);
+    assert!(
+        announced["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Paula T. cherche un trajet")
+    );
+    let asked = app.pushes.expect(&driver_device, "Trajet demandé").await;
+    assert_eq!(asked.url, format!("/l/{}", liane["slug"].as_str().unwrap()));
+
+    let answer = |from: &Point, to: &Point| {
+        json!({
+            "departure_time": in_minutes(110),
+            "direction": "Outbound",
+            "seat_count": 3,
+            "from_stop_id": from.id,
+            "to_stop_id": to.id,
+            "trip_request_id": request_id,
+        })
+    };
+    let (status, refusal) = app.post(&trips, Some(&driver), answer(a, b)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refusal, "RequestNotCovered");
+    let (status, refusal) = app.post(&trips, Some(&paula), answer(b, c)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refusal, "OwnRequest");
+
+    let (status, trip) = app.post(&trips, Some(&driver), answer(a, c)).await;
+    assert_eq!(status, StatusCode::OK, "{trip}");
+    let (_, after_answer) = app.get(&requests, Some(&paula)).await;
+    assert_eq!(after_answer, json!([]));
+    let answered = app
+        .pushes
+        .expect(&paula_device, "Un trajet pour votre demande")
+        .await;
+    assert_eq!(
+        answered.url,
+        format!("/trajet/{}", trip["id"].as_str().unwrap())
+    );
+    let (status, refusal) = app.post(&trips, Some(&driver), answer(a, c)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refusal, "RequestClosed");
+
+    app.pushes.settle().await;
+    let titles_of = |device: &str| -> Vec<String> {
+        app.pushes
+            .sent_to(device)
+            .into_iter()
+            .map(|notification| notification.title)
+            .collect()
+    };
+    assert!(
+        !titles_of(&paula_device)
+            .iter()
+            .any(|title| title.starts_with("Nouveau trajet"))
+    );
+    assert!(
+        !titles_of(&walker_device)
+            .iter()
+            .any(|title| title.starts_with("Trajet demandé"))
+    );
+    assert!(
+        titles_of(&walker_device)
+            .iter()
+            .any(|title| title.starts_with("Nouveau trajet"))
+    );
+
+    let (_, second) = app
+        .post(&requests, Some(&paula), request_input(300, "Return"))
+        .await;
+    assert_eq!(second["from_stop"]["id"], json!(c.id));
+    let second_path = format!("/trip_request/{}", second["id"].as_str().unwrap());
+    let (status, _) = app.delete(&second_path, Some(&driver)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = app.delete(&second_path, Some(&paula)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = app.delete(&second_path, Some(&paula)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, after_withdrawal) = app.get(&requests, Some(&driver)).await;
+    assert_eq!(after_withdrawal, json!([]));
+
+    let (_, third) = app
+        .post(&requests, Some(&paula), request_input(400, "Outbound"))
+        .await;
+    let (status, _) = app
+        .delete(&format!("/liane/{liane_id}/membership"), Some(&paula))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, after_leaving) = app.get(&requests, Some(&driver)).await;
+    assert_eq!(after_leaving, json!([]));
+    let is_withdrawn: bool =
+        sqlx::query_scalar("SELECT withdrawn_at IS NOT NULL FROM trip_request WHERE id = $1::uuid")
+            .bind(third["id"].as_str().unwrap())
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert!(is_withdrawn);
+}

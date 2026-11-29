@@ -29,6 +29,9 @@ pub enum Refusal {
     TooLate,
     AlreadyDone,
     StartFirst,
+    RequestClosed,
+    RequestNotCovered,
+    OwnRequest,
 }
 
 impl Refusal {
@@ -45,6 +48,9 @@ impl Refusal {
             Refusal::TooLate => "TooLate",
             Refusal::AlreadyDone => "AlreadyDone",
             Refusal::StartFirst => "StartFirst",
+            Refusal::RequestClosed => "RequestClosed",
+            Refusal::RequestNotCovered => "RequestNotCovered",
+            Refusal::OwnRequest => "OwnRequest",
         }
     }
 }

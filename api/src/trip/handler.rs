@@ -13,6 +13,7 @@ use crate::trip::model::{
     TripSummary,
 };
 use crate::trip::proof::{self, ExportedJourney};
+use crate::trip::request::{self, TripRequest, TripRequestInput};
 use crate::trip::service;
 
 pub async fn create(
@@ -133,4 +134,32 @@ pub async fn export(
 ) -> Result<Json<Vec<ExportedJourney>>> {
     let journeys = proof::export(&db, query.class).await?;
     Ok(Json(journeys))
+}
+
+pub async fn create_request(
+    auth: AuthUser,
+    Extension(db): Extension<PgPool>,
+    Extension(notifier): Extension<Notifier>,
+    Path(liane_id): Path<Uuid>,
+    Json(input): Json<TripRequestInput>,
+) -> Result<Json<TripRequest>> {
+    let request = request::create(&db, &notifier, &auth, &liane_id, &input).await?;
+    Ok(Json(request))
+}
+
+pub async fn list_requests_of_liane(
+    auth: AuthUser,
+    Extension(db): Extension<PgPool>,
+    Path(liane_id): Path<Uuid>,
+) -> Result<Json<Vec<TripRequest>>> {
+    let requests = request::list_open_of_liane(&db, &liane_id, &auth).await?;
+    Ok(Json(requests))
+}
+
+pub async fn withdraw_request(
+    auth: AuthUser,
+    Extension(db): Extension<PgPool>,
+    Path(id): Path<Uuid>,
+) -> Result<()> {
+    request::withdraw(&db, &id, &auth).await
 }

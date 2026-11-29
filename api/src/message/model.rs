@@ -18,6 +18,7 @@ pub enum MessageKind {
     TripCanceled,
     TripStarted,
     TripFinished,
+    TripRequested,
 }
 
 /// Le trajet dont parle un message automatique (colonne `content_data`).
@@ -27,9 +28,24 @@ pub struct TripReference {
     pub departure_time: DateTime<Utc>,
 }
 
+/// La demande de trajet dont parle un message automatique (colonne `content_data`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TripRequestReference {
+    pub trip_request_id: Uuid,
+    pub departure_time: DateTime<Utc>,
+}
+
+/// Colonne `content_data` : les deux formes se distinguent par le nom de leur identifiant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum MessageData {
+    Trip(TripReference),
+    TripRequest(TripRequestReference),
+}
+
 /// `Text` : écrit par un membre. Les autres sont ajoutés par le serveur quand il se passe
-/// quelque chose dans la liane. En JSON : `kind` porte la variante, et `data` le trajet
-/// pour les variantes qui en ont un.
+/// quelque chose dans la liane. En JSON : `kind` porte la variante, et `data` le trajet ou la
+/// demande de trajet pour les variantes qui en ont un.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "data")]
 pub enum MessageContent {
@@ -40,6 +56,7 @@ pub enum MessageContent {
     TripCanceled(TripReference),
     TripStarted(TripReference),
     TripFinished(TripReference),
+    TripRequested(TripRequestReference),
 }
 
 impl MessageContent {
@@ -52,10 +69,11 @@ impl MessageContent {
             MessageContent::TripCanceled(_) => MessageKind::TripCanceled,
             MessageContent::TripStarted(_) => MessageKind::TripStarted,
             MessageContent::TripFinished(_) => MessageKind::TripFinished,
+            MessageContent::TripRequested(_) => MessageKind::TripRequested,
         }
     }
 
-    pub fn trip(&self) -> Option<&TripReference> {
+    pub fn data(&self) -> Option<MessageData> {
         match self {
             MessageContent::Text | MessageContent::MemberJoined | MessageContent::MemberLeft => {
                 None
@@ -63,19 +81,34 @@ impl MessageContent {
             MessageContent::TripProposed(trip)
             | MessageContent::TripCanceled(trip)
             | MessageContent::TripStarted(trip)
-            | MessageContent::TripFinished(trip) => Some(trip),
+            | MessageContent::TripFinished(trip) => Some(MessageData::Trip(trip.clone())),
+            MessageContent::TripRequested(request) => {
+                Some(MessageData::TripRequest(request.clone()))
+            }
         }
     }
 
-    fn from_columns(kind: MessageKind, trip: Option<TripReference>) -> Option<Self> {
-        Some(match kind {
-            MessageKind::Text => MessageContent::Text,
-            MessageKind::MemberJoined => MessageContent::MemberJoined,
-            MessageKind::MemberLeft => MessageContent::MemberLeft,
-            MessageKind::TripProposed => MessageContent::TripProposed(trip?),
-            MessageKind::TripCanceled => MessageContent::TripCanceled(trip?),
-            MessageKind::TripStarted => MessageContent::TripStarted(trip?),
-            MessageKind::TripFinished => MessageContent::TripFinished(trip?),
+    fn from_columns(kind: MessageKind, data: Option<MessageData>) -> Option<Self> {
+        Some(match (kind, data) {
+            (MessageKind::Text, _) => MessageContent::Text,
+            (MessageKind::MemberJoined, _) => MessageContent::MemberJoined,
+            (MessageKind::MemberLeft, _) => MessageContent::MemberLeft,
+            (MessageKind::TripProposed, Some(MessageData::Trip(trip))) => {
+                MessageContent::TripProposed(trip)
+            }
+            (MessageKind::TripCanceled, Some(MessageData::Trip(trip))) => {
+                MessageContent::TripCanceled(trip)
+            }
+            (MessageKind::TripStarted, Some(MessageData::Trip(trip))) => {
+                MessageContent::TripStarted(trip)
+            }
+            (MessageKind::TripFinished, Some(MessageData::Trip(trip))) => {
+                MessageContent::TripFinished(trip)
+            }
+            (MessageKind::TripRequested, Some(MessageData::TripRequest(request))) => {
+                MessageContent::TripRequested(request)
+            }
+            _ => return None,
         })
     }
 }
@@ -88,7 +121,7 @@ pub struct MessageRow {
     pub pseudo: Option<String>,
     pub kind: MessageKind,
     pub text: String,
-    pub data: Option<Json<TripReference>>,
+    pub data: Option<Json<MessageData>>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -114,10 +147,10 @@ impl TryFrom<MessageRow> for Message {
     type Error = AppError;
 
     fn try_from(row: MessageRow) -> Result<Self, Self::Error> {
-        let trip = row.data.map(|Json(trip)| trip);
-        let content = MessageContent::from_columns(row.kind, trip).ok_or_else(|| {
+        let data = row.data.map(|Json(data)| data);
+        let content = MessageContent::from_columns(row.kind, data).ok_or_else(|| {
             AppError::Unexpected(format!(
-                "message {} of kind {:?} has no trip",
+                "message {} of kind {:?} has no matching data",
                 row.id, row.kind
             ))
         })?;
@@ -168,6 +201,13 @@ mod tests {
         }
     }
 
+    fn trip_request() -> TripRequestReference {
+        TripRequestReference {
+            trip_request_id: Uuid::nil(),
+            departure_time: Utc.with_ymd_and_hms(2026, 11, 16, 6, 30, 0).unwrap(),
+        }
+    }
+
     #[test]
     fn a_trip_message_carries_its_trip_under_data() {
         assert_eq!(
@@ -201,13 +241,48 @@ mod tests {
             MessageContent::Text,
             MessageContent::MemberLeft,
             MessageContent::TripStarted(trip()),
+            MessageContent::TripRequested(trip_request()),
         ] {
-            let read = MessageContent::from_columns(content.kind(), content.trip().cloned());
+            let read = MessageContent::from_columns(content.kind(), content.data());
             assert_eq!(read, Some(content));
         }
         assert_eq!(
             MessageContent::from_columns(MessageKind::TripCanceled, None),
             None
+        );
+        assert_eq!(
+            MessageContent::from_columns(
+                MessageKind::TripRequested,
+                Some(MessageData::Trip(trip()))
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn stored_data_is_told_apart_by_the_name_of_its_identifier() {
+        let stored = |content: MessageContent| serde_json::to_string(&content.data()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<MessageData>(&stored(MessageContent::TripProposed(trip())))
+                .unwrap(),
+            MessageData::Trip(trip())
+        );
+        assert_eq!(
+            serde_json::from_str::<MessageData>(&stored(MessageContent::TripRequested(
+                trip_request()
+            )))
+            .unwrap(),
+            MessageData::TripRequest(trip_request())
+        );
+        assert_eq!(
+            serde_json::to_value(MessageContent::TripRequested(trip_request())).unwrap(),
+            json!({
+                "kind": "TripRequested",
+                "data": {
+                    "trip_request_id": "00000000-0000-0000-0000-000000000000",
+                    "departure_time": "2026-11-16T06:30:00Z",
+                },
+            })
         );
     }
 }

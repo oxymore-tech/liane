@@ -88,6 +88,9 @@ pub struct TripInput {
     pub from_stop_id: Option<Uuid>,
     #[serde(default)]
     pub to_stop_id: Option<Uuid>,
+    /// La demande de trajet à laquelle ce trajet répond : son auteur est prévenu.
+    #[serde(default)]
+    pub trip_request_id: Option<Uuid>,
 }
 
 /// Par défaut, le tronçon de l'adhésion du passager, ramené à celui du conducteur.

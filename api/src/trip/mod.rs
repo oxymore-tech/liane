@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use chrono::Utc;
 use sqlx::PgPool;
 use tracing::warn;
@@ -9,14 +9,16 @@ use tracing::warn;
 use crate::notification::Notifier;
 
 use crate::trip::handler::{
-    book, cancel, create, export, get_one, get_summary, list_for_admin, list_mine, list_of_liane,
-    list_summaries_of_liane, record_gesture,
+    book, cancel, create, create_request, export, get_one, get_summary, list_for_admin, list_mine,
+    list_of_liane, list_requests_of_liane, list_summaries_of_liane, record_gesture,
+    withdraw_request,
 };
 
 mod handler;
 mod line;
 pub mod model;
 mod proof;
+mod request;
 mod rules;
 pub mod service;
 
@@ -26,6 +28,15 @@ pub fn liane_trip_router() -> Router {
     Router::new()
         .route("/{id}/trip", get(list_of_liane).post(create))
         .route("/{id}/trip/summary", get(list_summaries_of_liane))
+        .route(
+            "/{id}/trip_request",
+            get(list_requests_of_liane).post(create_request),
+        )
+}
+
+/// Monté sous `/api/trip_request` : seul son auteur retire une demande.
+pub fn trip_request_router() -> Router {
+    Router::new().route("/{id}", delete(withdraw_request))
 }
 
 /// `/admin` (trajets avec leur preuve) et `/admin/export` (couples conducteur/passager au format du

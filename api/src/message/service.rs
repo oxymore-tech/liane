@@ -185,7 +185,7 @@ async fn insert(
     .bind(user_id)
     .bind(content.kind())
     .bind(text)
-    .bind(content.trip().map(Json))
+    .bind(content.data().map(Json))
     .fetch_one(db)
     .await?;
 

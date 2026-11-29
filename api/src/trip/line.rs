@@ -51,6 +51,21 @@ pub fn rank(stops: &[StopOnLine], direction: TripDirection, stop_id: &Uuid) -> O
     })
 }
 
+pub fn is_within(stops: &[StopOnLine], trip: Section, from: &Uuid, to: &Uuid) -> bool {
+    let rank_of = |stop_id| rank(stops, trip.direction, stop_id);
+    match (
+        rank_of(trip.from),
+        rank_of(from),
+        rank_of(to),
+        rank_of(trip.to),
+    ) {
+        (Some(trip_from), Some(from), Some(to), Some(trip_to)) => {
+            trip_from <= from && from < to && to <= trip_to
+        }
+        _ => false,
+    }
+}
+
 /// La partie du tronçon habituel du membre que couvre le trajet, s'il y en a une.
 pub fn clamped_section(
     stops: &[StopOnLine],

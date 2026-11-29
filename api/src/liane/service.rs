@@ -635,6 +635,17 @@ pub async fn find_member_ids_except(db: &PgPool, id: &Uuid, user_id: &Uuid) -> R
     Ok(ids)
 }
 
+pub async fn find_driver_ids_except(db: &PgPool, id: &Uuid, user_id: &Uuid) -> Result<Vec<Uuid>> {
+    let ids = sqlx::query_scalar(
+        "SELECT user_id FROM liane_member WHERE liane_id = $1 AND can_drive AND user_id <> $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    Ok(ids)
+}
+
 /// Arrêts de montée et de descente d'un membre, dans le sens aller de la liane.
 pub async fn find_member_stops(
     db: &PgPool,
