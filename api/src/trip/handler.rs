@@ -10,6 +10,7 @@ use crate::error::Result;
 use crate::notification::Notifier;
 use crate::trip::model::{
     AdminTrip, BookingInput, ExportQuery, GestureInput, MyTrips, Trip, TripDetail, TripInput,
+    TripSummary,
 };
 use crate::trip::proof::{self, ExportedJourney};
 use crate::trip::service;
@@ -32,6 +33,22 @@ pub async fn list_of_liane(
 ) -> Result<Json<Vec<Trip>>> {
     let trips = service::list_open_of_liane(&db, &liane_id, &auth).await?;
     Ok(Json(trips))
+}
+
+pub async fn list_summaries_of_liane(
+    Extension(db): Extension<PgPool>,
+    Path(liane_id): Path<Uuid>,
+) -> Result<Json<Vec<TripSummary>>> {
+    let trips = service::list_summaries_of_liane(&db, &liane_id).await?;
+    Ok(Json(trips))
+}
+
+pub async fn get_summary(
+    Extension(db): Extension<PgPool>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<TripSummary>> {
+    let trip = service::find_summary(&db, &id).await?;
+    Ok(Json(trip))
 }
 
 pub async fn list_mine(auth: AuthUser, Extension(db): Extension<PgPool>) -> Result<Json<MyTrips>> {

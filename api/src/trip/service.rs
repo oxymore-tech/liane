@@ -17,7 +17,7 @@ use crate::trip::line::{self, Line, Section, StopOnLine, clamped_section, rank};
 use crate::trip::model::{
     AdminProof, AdminTrip, BookingInput, GestureInput, GestureKind, MyGesture, MyTrips,
     PassengerRow, PositionInput, PositionStatus, Trip, TripDetail, TripDirection, TripInput,
-    TripLiane, TripPassenger, TripRole, TripRow, TripState, TripStop, TripUser,
+    TripLiane, TripPassenger, TripRole, TripRow, TripState, TripStop, TripSummary, TripUser,
 };
 use crate::trip::proof::{self, Occupant};
 use crate::trip::rules::{
@@ -74,11 +74,7 @@ pub async fn create(
     liane_id: &Uuid,
     input: &TripInput,
 ) -> Result<TripDetail> {
-    let is_active: Option<bool> = sqlx::query_scalar("SELECT is_active FROM liane WHERE id = $1")
-        .bind(liane_id)
-        .fetch_optional(db)
-        .await?;
-    if is_active != Some(true) {
+    if !is_public_liane(db, liane_id).await? {
         return Err(AppError::NotFound);
     }
     let (default_from, default_to) =
@@ -145,6 +141,46 @@ pub async fn list_open_of_liane(
         return Err(AppError::Forbidden);
     }
     find_trips(db, &viewer.id, TripFilter::OpenOfLiane(*liane_id)).await
+}
+
+const NOBODY: Uuid = Uuid::nil();
+
+async fn is_public_liane(db: &PgPool, liane_id: &Uuid) -> Result<bool> {
+    let is_active: Option<bool> = sqlx::query_scalar("SELECT is_active FROM liane WHERE id = $1")
+        .bind(liane_id)
+        .fetch_optional(db)
+        .await?;
+    Ok(is_active == Some(true))
+}
+
+fn is_bookable(trip: &Trip) -> bool {
+    trip.is_open && trip.state == TripState::Planned
+}
+
+/// Trajets d'une liane active encore ouverts à l'inscription, pour un visiteur sans compte.
+pub async fn list_summaries_of_liane(db: &PgPool, liane_id: &Uuid) -> Result<Vec<TripSummary>> {
+    if !is_public_liane(db, liane_id).await? {
+        return Err(AppError::NotFound);
+    }
+    Ok(find_trips(db, &NOBODY, TripFilter::OpenOfLiane(*liane_id))
+        .await?
+        .into_iter()
+        .filter(is_bookable)
+        .map(Into::into)
+        .collect())
+}
+
+pub async fn find_summary(db: &PgPool, id: &Uuid) -> Result<TripSummary> {
+    let trip = find_trips(db, &NOBODY, TripFilter::One(*id))
+        .await?
+        .into_iter()
+        .next()
+        .filter(is_bookable)
+        .ok_or(AppError::NotFound)?;
+    if !is_public_liane(db, &trip.liane.id).await? {
+        return Err(AppError::NotFound);
+    }
+    Ok(trip.into())
 }
 
 pub async fn list_mine(db: &PgPool, user_id: &Uuid) -> Result<MyTrips> {

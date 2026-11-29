@@ -845,3 +845,95 @@ async fn a_trip_tells_when_it_passes_at_each_stop_and_where_the_viewer_boards() 
         .await;
     assert_eq!(back_for_paula["my_boarding_stop"]["id"], json!(c.id));
 }
+
+#[tokio::test]
+#[ignore = "exige TEST_DATABASE_URL"]
+async fn a_visitor_sees_open_trips_without_anybody_named() {
+    let app = TestApp::spawn().await;
+    let admin = app.admin_token().await;
+    let points = app.points(2).await;
+    let (a, b) = (&points[0], &points[1]);
+    let name = unique_name("Vitrine");
+    let liane = app.create_liane(&admin, &name, &[a, b]).await;
+    let liane_id = liane["id"].as_str().unwrap();
+    let (driver, driver_id) = app.new_member("Denis", liane_id, a, b).await;
+    let (paula, paula_id) = app.new_member("Paula", liane_id, a, b).await;
+    let (stranger, _) = app.new_user("Sam").await;
+
+    let trip = propose(&app, liane_id, &driver, trip_input(20, "Outbound", 2)).await;
+    let trip_id = trip["id"].as_str().unwrap();
+    let canceled = propose(&app, liane_id, &driver, trip_input(180, "Outbound", 2)).await;
+    let canceled_id = canceled["id"].as_str().unwrap();
+    app.delete(&format!("/trip/{canceled_id}"), Some(&driver))
+        .await;
+    let (status, _) = app
+        .post(
+            &format!("/trip/{trip_id}/passenger"),
+            Some(&paula),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let list_path = format!("/liane/{liane_id}/trip/summary");
+    let (status, listed) = app.get(&list_path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        listed,
+        json!([{
+            "id": trip_id,
+            "liane": trip["liane"],
+            "departure_time": trip["departure_time"],
+            "direction": "Outbound",
+            "from_stop": trip["from_stop"],
+            "to_stop": trip["to_stop"],
+            "seats_left": 1,
+            "distance_meters": trip["distance_meters"],
+            "stop_times": trip["stop_times"],
+        }])
+    );
+
+    let (status, summary) = app.get(&format!("/trip/{trip_id}/summary"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summary, listed[0]);
+    let exposed = format!("{listed}{summary}");
+    assert!(!exposed.contains(&driver_id));
+    assert!(!exposed.contains(&paula_id));
+    assert!(!exposed.contains("Denis"));
+    assert!(!exposed.contains("Paula"));
+
+    let (status, _) = app.get(&format!("/trip/{canceled_id}/summary"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app.get(&format!("/trip/{trip_id}"), Some(&stranger)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = app
+        .get(&format!("/liane/{liane_id}/trip"), Some(&stranger))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _) = gesture(&app, trip_id, &driver, gesture_at("Start", a)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, after_departure) = app.get(&list_path, None).await;
+    assert_eq!(after_departure, json!([]));
+    let (status, _) = app.get(&format!("/trip/{trip_id}/summary"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let hidden = propose(&app, liane_id, &driver, trip_input(240, "Outbound", 2)).await;
+    let (status, _) = app
+        .put(
+            &format!("/liane/{liane_id}"),
+            Some(&admin),
+            json!({ "name": name, "stop_ids": [a.id, b.id], "is_active": false }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = app.get(&list_path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .get(
+            &format!("/trip/{}/summary", hidden["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

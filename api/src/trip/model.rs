@@ -205,6 +205,36 @@ pub struct Trip {
     pub my_boarding_stop: Option<TripStop>,
 }
 
+/// Ce qu'un visiteur voit d'un trajet à venir : ni conducteur, ni passager, ni rôle.
+#[derive(Debug, Serialize)]
+pub struct TripSummary {
+    pub id: Uuid,
+    pub liane: TripLiane,
+    pub departure_time: DateTime<Utc>,
+    pub direction: TripDirection,
+    pub from_stop: TripStop,
+    pub to_stop: TripStop,
+    pub seats_left: i32,
+    pub distance_meters: i32,
+    pub stop_times: Vec<StopTime>,
+}
+
+impl From<Trip> for TripSummary {
+    fn from(trip: Trip) -> Self {
+        TripSummary {
+            id: trip.id,
+            liane: trip.liane,
+            departure_time: trip.departure_time,
+            direction: trip.direction,
+            from_stop: trip.from_stop,
+            to_stop: trip.to_stop,
+            seats_left: trip.seats_left,
+            distance_meters: trip.distance_meters,
+            stop_times: trip.stop_times,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct MyTrips {
     pub upcoming: Vec<Trip>,
