@@ -5,15 +5,15 @@ id,label,kind,address,zip_code,city,place_count,lat,lng
 48:13,La Parade,CarpoolArea,La parade,48150,Hures-la-Parade,,44.245013,3.354871
 48:14,Aux 4 routes,CarpoolArea,croisement D63 et D986,48150,Hures-la-Parade,,44.22766,3.371317
 48:15,Hures,CarpoolArea,Hures,48150,Hures-la-Parade,,44.251924,3.426888
-48:2,CUMA Pendédis,Parking,Le Pendedis,48370,Saint-Michel-de-Dèze,,44.224814,3.875266
-48:3,Le Temple,Parking,Route de Finiels,48220,Pont de Montvert,,44.363809,3.74582
+48:2,CUMA Pendédis,Parking,Le Pendedis,48160,Saint-Michel-de-Dèze,,44.224814,3.875266
+48:3,Le Temple,Parking,Route de Finiels,48220,Pont de Montvert - Sud Mont Lozère,,44.363809,3.74582
 48:4,Ecole Ispagnac,Parking,Chemin du Rejal,48320,Ispagnac,,44.37228,3.533542
 48:5,Fruitier des Cévennes,Parking,La Martinerie,48370,Saint-Germain-de-Calberte,,44.219531,3.809409
 48:6,Sauveterre,CarpoolArea,"Sauveterre, Sainte-Enimie",48210,Gorges du Tarn Causses,,44.408921,3.44059
 48:7,L'Espinas,CarpoolArea,34 D35,48160,Ventalon en Cévennes,,44.310423,3.880167
 48:8,Plan de la Fougasse,CarpoolArea,Saint-Frézal-de-Ventalon,48240,Ventalon en Cévennes,,44.301304,3.878612
-48:9,Col de Banette,CarpoolArea,Col de Banette,48160,Vialas,,44.311992,3.899747
-48:blajoux_01,Blajoux Hotel Saint-Pierre,Parking,lieu-dit Blajoux,48320,Blajoux,10,44.337133,3.483362
+48:9,Col de Banette,CarpoolArea,Col de Banette,48220,Vialas,,44.311992,3.899747
+48:blajoux_01,Blajoux Hotel Saint-Pierre,Parking,lieu-dit Blajoux,48320,Gorges du Tarn Causses,10,44.337133,3.483362
 48:mende_01,Parking Lamole,Parking,27 Av. du Marechal Foch,48000,Mende,70,44.517771,3.493288
 48:mende_02,POLEN,Parking,Rue Albert Einstein,48000,Mende,10,44.528215,3.467
 48:quezac_parking,Usine de Quézac,Parking,Chem. des Cayres,48320,Ispagnac,40,44.376964,3.523248
@@ -26,7 +26,7 @@ id,label,kind,address,zip_code,city,place_count,lat,lng
 67abd8094d0ddfaf1f10d6e5,Espace Stevenson Cassagnas,Parking,Ancienne gare de cassagnas,48400,Cassagnas,5,44.271366,3.731224
 67b5d2144d0ddfaf1f10d700,Parking ozen,Parking,Route de mende,48000,Badaroux,,44.535778,3.546372
 67bc322794362ac5991c2e6f,Cité administrative Mende,AutoStop,Rue des Cités,48000,Mende,,44.518526,3.496061
-67bc704494362ac5991c2e72,St-Julien-d'Arpaon,Parking,"D 20, Balazuègnes",48400,Saint-Julien-d'Arpaon,3,44.300956,3.663695
+67bc704494362ac5991c2e72,St-Julien-d'Arpaon,Parking,"D 20, Balazuègnes",48400,Cans et Cévennes,3,44.300956,3.663695
 67bc714c94362ac5991c2e73,Quézac,Parking,Rue de la Source Minérale,48320,Gorges du Tarn Causses,10,44.373085,3.523591
 67bc71c694362ac5991c2e74,Pont de Quézac,Parking,Chemin du Beldou,48320,Ispagnac,10,44.37334,3.526817
 67bc758f94362ac5991c2e77,Aire de covoiturage Balsièges,CarpoolArea,Route des Gorges du Tarn,48000,Balsièges,,44.479567,3.454348
@@ -49,11 +49,11 @@ Sthilairemairie,Saint Hilaire Mairie,Parking,mairie village,48160,St Hilaire de 
 alesclinique,Alès clinique Bonnefon,Parking,clinique Bonnefon,30100,Alès,5,44.122052,4.086671
 basso-compotes,Basso com'pôtes,Supermarket,17 rue Paulin Talabot,31000,Toulouse,,43.56519,1.388705
 coldelabaraque,Col de la Baraque,Parking,col de la Baraque,30110,Branoux les Taillades,1,44.211891,3.969177
-croixdeberthel,Croix de Berthel,Parking,col croix de Berthel,48220,Pont de Montvert,2,44.326626,3.816433
+croixdeberthel,Croix de Berthel,Parking,col croix de Berthel,48220,Pont de Montvert - Sud Mont Lozère,2,44.326626,3.816433
 garenimescentre,Gare Nîmes centre,Parking,bd Sergent Triaire,30000,Nîmes,50,43.832239,4.366336
 grandcombegare,La Grand Combe Gare,Parking,Gare ferroviaire,30110,La Grand Combe,3,44.210001,4.032852
 living-objects,Living Objects,Parking,1 impasse Marcel Chalard,31000,Toulouse,10,43.567936,1.390924
-lozere:1,Hôtel Saint-Pierre,Parking,lieu-dit Blajoux,48320,Blajoux,10,44.337151,3.483347
+lozere:1,Hôtel Saint-Pierre,Parking,lieu-dit Blajoux,48320,Gorges du Tarn Causses,10,44.337151,3.483347
 michel-labrousse,Michel Labrousse,Parking,11 rue Michel Labrousse,31000,Toulouse,,43.568356,1.386925
 nimesgaretgv,Gare TGV Nîmes Pont du Gard,Parking,Manduel,30129,Manduel,50,43.816856,4.506984
 parkingcocures,Parking Cocurès,Parking,Route du Pont de Montvert,48400,Bédouès-Cocurès,20,44.348182,3.620925

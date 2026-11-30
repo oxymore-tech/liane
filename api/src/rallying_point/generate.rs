@@ -467,6 +467,7 @@ pub async fn sync(db: &PgPool, sources: &[&str], points: Vec<SourcePoint>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rallying_point::commune::locate;
 
     fn point(key: &str, lat: f64, lng: f64) -> SourcePoint {
         SourcePoint {
@@ -552,5 +553,20 @@ mod tests {
                 .iter()
                 .all(|p| kept.binary_search(&p.source_key.as_str()).is_ok())
         );
+    }
+
+    #[test]
+    fn every_liane_point_is_in_a_known_commune() {
+        let unknown: Vec<String> = load_custom()
+            .unwrap()
+            .into_iter()
+            .filter(|p| {
+                locate(Some(&p.source_key), &p.zip_code, &p.city)
+                    .insee
+                    .is_none()
+            })
+            .map(|p| p.source_key)
+            .collect();
+        assert_eq!(unknown, Vec::<String>::new());
     }
 }
