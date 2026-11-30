@@ -47,32 +47,36 @@ self.addEventListener("push", (event: PushEvent) => {
 });
 
 // Toucher la notification ramène à l'application, sur l'écran concerné.
+// Firefox sur Android annonce une fenêtre Liane sans l'afficher : faute de fenêtre réellement au
+// premier plan, on en ouvre une.
 self.addEventListener("notificationclick", (event: NotificationEvent) => {
   event.notification.close();
   const target = new URL(
     event.notification.data?.url || "/",
     self.location.origin,
-  );
-
-  event.waitUntil(
-    (async () => {
-      const windows = await self.clients.matchAll({
-        type: "window",
-        includeUncontrolled: true,
-      });
-      const open = windows.find(
-        (client) => new URL(client.url).origin === target.origin,
-      );
-      if (!open) {
-        await self.clients.openWindow(target.href);
-        return;
-      }
-      await open.focus();
-      if (open.url !== target.href) {
-        await open.navigate(target.href).catch(() => {
-          self.clients.openWindow(target.href);
-        });
-      }
-    })(),
-  );
+  ).href;
+  event.waitUntil(show(target));
 });
+
+const show = async (target: string) => {
+  const shown = await focusedWindow();
+  if (!shown) {
+    await self.clients.openWindow(target);
+    return;
+  }
+  if (shown.url !== target) {
+    await shown.navigate(target).catch(() => self.clients.openWindow(target));
+  }
+};
+
+const focusedWindow = async (): Promise<WindowClient | undefined> => {
+  const windows = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  const open = windows.find(
+    (client) => new URL(client.url).origin === self.location.origin,
+  );
+  const focused = await open?.focus().catch(() => undefined);
+  return focused?.focused ? focused : undefined;
+};
